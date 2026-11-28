@@ -233,7 +233,7 @@ Lista viva para la Fase 7: `claude/TRASPASO-FASE7.md`.
 - [OK] Las decisiones del rediseño de Pendiente + Series/Anime + Lectura (subfases 7.3–7.10) viven en `claude/DISENO-ENTRETENIMIENTO.md`, que es la **fuente única**: no se duplican aquí. Se actualiza al cerrar cada subfase.
 - El comportamiento actual que el rediseño corrige o conserva está en `docs/ENTRETENIMIENTO-ACTUAL.md` (7.2, `d55b5e1`), con el oráculo `scripts/probar-fase7-2.mjs`.
 
-## Interfaz (dirección visual, 2026-11-22, `c8eb200`, app 1.3.9 / vc 13; reglas de la 7.5b1, 2026-11-25; de la 7.5b2a, 2026-11-25)
+## Interfaz (dirección visual, 2026-11-22, `c8eb200`, app 1.3.9 / vc 13; reglas de la 7.5b1, 2026-11-25; de la 7.5b2a, 2026-11-25, verificadas en producción con la 1.4.5 / vc 19 el 2026-11-28)
 - [OK] **Tema A "Hueso y petróleo"**, claro y oscuro. `src/contexts/ThemeContext.js` es la única fuente de colores, fuentes y radios. Los tokens son `bg`, `surface`, `raised`, `ink`, `muted`, `line` (decorativo), `lineStrong` (bordes de campos, ≥ 3:1), `accent`/`onAccent`/`soft`, `aheadFg/Bg`, `behindFg/Bg`, `okFg/Bg`, `danger`/`onDanger`, `overlay`, `shadow`, `money.{ingreso, gasto, deuda}` y `tones.{verde, azul, morado, naranja, rojo, pizarra}`. Los valores están en `claude/DISENO-ENTRETENIMIENTO.md` (Dirección visual A).
   - Las pantallas no usan colores fijos (`#hex`, `rgb()` ni nombres de color): leen `theme.*` o una `makeStyles(t)`.
   - Contraste exigido: ≥ 4.5 de todo texto y ≥ 3 de `lineStrong` y del texto destructivo.
@@ -270,13 +270,16 @@ Lista viva para la Fase 7: `claude/TRASPASO-FASE7.md`.
   - **Fuera de `expo-font`:** su `.ttf` no se agrega a ese plugin, porque lo duplicaría.
   - **Un solo importador:** `src/components/Icono.js` (mapa semántico → glifo).
   - **Color:** siempre del tema; sin color no dibuja.
-  - Al generar cada APK se comprueba que traiga `assets/fonts/Lucide.ttf` (unos 815 KB).
+  - Al generar cada APK se comprueba que traiga `assets/fonts/Lucide.ttf` (unos 815 KB). En la 1.4.5 (dev y release) está una sola vez, junto a las 4 Plus Jakarta Sans. El APK crece unos 429 KB, y en el celular los íconos se ven sin red desde el primer arranque.
   - Lo verifican `probar-tema` (sección 9) y `probar-fase7-5b2a`.
 - [OK] **Paginador de estados de Pendiente** (7.5b2a, F2/F3): deslizar la lista cambia de pestaña.
   - **Técnica:** React Native puro, una `FlatList` horizontal con `pagingEnabled` (`src/components/PaginadorEstados.js`), sincronizada con `onMomentumScrollEnd` y `scrollToIndex`.
   - Las 4 páginas quedan montadas, así una recarga de la sync no pierde la página ni el scroll.
   - **Prohibidos** `react-native-gesture-handler`, `react-native-pager-view`, `react-native-reanimated` y `PanResponder`.
   - Atrás desde los bordes lo reserva el sistema y termina en el único listener de `App.js`.
+  - **Comportamiento conocido del sistema (C4, 7.5b2a):** con navegación por gestos, deslizar desde el borde dispara el gesto Atrás de Android y la app sale de Pendiente al inicio; desde el centro, el paginador funciona.
+    - **No se corrige:** evitarlo exigiría `setSystemGestureExclusionRects` con un módulo nativo (contra F3), y Android limita la exclusión a 200 dp por borde.
+    - Si molesta en el uso diario, se revisa en el rediseño completo.
 - [OK] **Memoria de sesión de Pendiente** (7.5b2a, F7): `src/hooks/memoriaPendiente.js`, un módulo puro en memoria.
   - Recuerda tipo, estado y orden mientras la app está abierta; al cerrarla, todo vuelve al inicio.
   - Nada va a AsyncStorage ni a SQLite. La búsqueda, el año, el subtipo y las etiquetas no se recuerdan.
@@ -287,7 +290,7 @@ Lista viva para la Fase 7: `claude/TRASPASO-FASE7.md`.
   - El orden por título dejó de ser el BINARY de SQLite. Son cambios declarados en el diseño (Decisiones de la 7.5b2).
 - Formularios fuera del módulo de entretenimiento con el mismo problema del teclado (Tarjetas, Servicios y Dinero sí; Deudas/Préstamos, Estadísticas y Trabajo probable): van a la subfase de pulido, junto con B2.
 - [OK] **Rediseño completo al final** (decisión del usuario, 2026-11-22): la dirección visual aplicó solo la base (tema A, tipografía, hojas y nombres largos). El rediseño completo de las pantallas se hace después de la 7.11, cuando toda la lógica esté terminada. "Hoy te toca" sigue en la 7.9.
-- Pendientes para una subfase de pulido: O7, B1 y B2 (`claude/DISENO-ENTRETENIMIENTO.md`, Observaciones).
+- Pendientes para una subfase de pulido: O7, B1, B2 y B3 (desactivar "Respaldar datos" mientras corre un respaldo; 7.5b2a) (`claude/DISENO-ENTRETENIMIENTO.md`, Observaciones).
 
 ## Datos existentes y cuentas
 - [OK] Los datos del celular se migran in-place en Fase 1, con respaldo previo verificado.

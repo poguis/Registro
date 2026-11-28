@@ -1,17 +1,17 @@
 # Traspaso a la Fase 7
 
-Estado al cerrar la Fase 6 (2026-11-11, commit `f97227f`), actualizado al cerrar la 7.1 (2026-11-16), la 7.2 (2026-11-17), la 7.3 (2026-11-18), la 7.4a (2026-11-20), la 7.4b (2026-11-21), la dirección visual (2026-11-22), la 7.5 (2026-11-23) y la 7.5b1 (2026-11-25). Las fases 0–6 están cerradas; el detalle de cada una está en DECISIONES.md (Fases) y CLAUDE.md. El traspaso anterior (`claude/TRASPASO-FASE6.md`) queda como histórico.
+Estado al cerrar la Fase 6 (2026-11-11, commit `f97227f`), actualizado al cerrar la 7.1 (2026-11-16), la 7.2 (2026-11-17), la 7.3 (2026-11-18), la 7.4a (2026-11-20), la 7.4b (2026-11-21), la dirección visual (2026-11-22), la 7.5 (2026-11-23), la 7.5b1 (2026-11-25) y la 7.5b2a (2026-11-28). Las fases 0–6 están cerradas; el detalle de cada una está en DECISIONES.md (Fases) y CLAUDE.md. El traspaso anterior (`claude/TRASPASO-FASE6.md`) queda como histórico.
 
 ## 1. Estado actual
 
 ### Celular del usuario
-- **Registro (producción)** `com.poguis.Registro`: **1.4.4 / versionCode 18** (7.5b1, 2026-11-25), firma EAS `31:32:DE:…:3E:52`, instalada siempre encima (`install -r`), mismo `firstInstallTime` desde 2026-09-21 (07:49:29). Sync encendida contra **Poguis**. BD local `user_version` **8**: sin `legacy_*` ni columna `password`, con `entertainment_quotas_history.frequency` (7.4b), `series.backlog_id` y `backlog.subtype` (7.5), y la tabla `backlog_tags` y `backlog.tags` (7.5b1; la tabla vacía y las etiquetas en NULL).
-- `respaldos/` del celular: los 10 respaldos manuales más recientes y la copia pre-migración más reciente (hoy la `pre-migracion-v8`); 0 copias con la contraseña antigua (retención de la 6.7).
-- **Registro Dev** `com.poguis.Registro.dev`: **1.4.4 / versionCode 18** (`user_version` 8), firma `debug.keystore` `fac61745…`, contra **Registro Dev**, instalada encima con el mismo `firstInstallTime` (2026-11-02 13:00:52). El celular tiene Android 17 (SDK 37), con borde a borde obligatorio. Se instala al lado de la app real y tiene su propia BD.
+- **Registro (producción)** `com.poguis.Registro`: **1.4.5 / versionCode 19** (7.5b2a, instalada el 2026-11-28 a las 08:03:58), firma EAS `31:32:DE:…:3E:52`, instalada siempre encima (`install -r`), mismo `firstInstallTime` desde 2026-09-21 (07:49:29). Sync encendida contra **Poguis**. BD local `user_version` **8**: sin `legacy_*` ni columna `password`, con `entertainment_quotas_history.frequency` (7.4b), `series.backlog_id` y `backlog.subtype` (7.5), y la tabla `backlog_tags` y `backlog.tags` (7.5b1; la tabla vacía y las etiquetas en NULL).
+- `respaldos/` del celular: los 10 respaldos manuales más recientes y la copia pre-migración más reciente (hoy la `pre-migracion-v8`); 0 copias con la contraseña antigua (retención de la 6.7). Entre ellos está el `.db` suelto `registro_respaldo_20261128-080720.db` (hallazgo de la 7.5b2a, ver §13), que la retención cuenta como un respaldo.
+- **Registro Dev** `com.poguis.Registro.dev`: **1.4.5 / versionCode 19** (`user_version` 8, instalada el 2026-11-26 a las 21:06:14), firma `debug.keystore` `fac61745…`, contra **Registro Dev**, instalada encima con el mismo `firstInstallTime` (2026-11-02 13:00:52). El celular tiene Android 17 (SDK 37), con borde a borde obligatorio. Se instala al lado de la app real y tiene su propia BD.
 
 ### Poguis (producción)
-- **Conteos vigentes** (`verificar-fase5` en Poguis tras instalar la 1.4.4, 2026-11-25; idéntico tabla por tabla al respaldo "después"): **31 filas** en las 16 tablas sincronizadas, **12 vivas y 19 borradas**, un `user_id`, las 17 filas `ok`. Por tabla: `balance_history` 3/3/0, `finance_categories` 6/6/0, `entertainment_categories` 1/0/1, `entertainment_quotas_history` 1/0/1, `series` 1/0/1, `seasons` 1/0/1, `watch_history` 11/0/11, `backlog` 4/0/4, `work_people` 3/3/0, **`backlog_tags` 0/0/0** y las otras 6 en 0.
-- Historia de los conteos: 31 / 12 / 19 desde el "después" de la 7.3 (2026-11-18). **Sin cambios en la 7.4a** (2026-11-20: `verificar-fase5` = "después", 31 / 12 / 19, un `user_id`) **ni en la 7.4b** (2026-11-21: `verificar-fase5` = "después" en las 16 filas, 31 / 12 / 19, un `user_id`; `auditar-fase6` 18/18 estrictos) **ni en la dirección visual** (2026-11-22: sin SQL; `verificar-fase5` = "después" en las 16 filas, 31 / 12 / 19, un `user_id`) **ni en la 7.5** (2026-11-23: migración 6; `verificar-fase5` = "después" en las 16 filas, 31 / 12 / 19, un `user_id`) **ni en la 7.5b1** (2026-11-25: migración 7; `verificar-fase5` = "después" en las 17 filas, 31 / 12 / 19 y `backlog_tags` 0/0/0, un `user_id`).
+- **Conteos vigentes** (`verificar-fase5` en Poguis tras instalar la 1.4.5, 2026-11-28; igual a la 1.4.4 e idéntico tabla por tabla al respaldo "después"): **31 filas** en las 16 tablas sincronizadas, **12 vivas y 19 borradas**, un `user_id`, las 17 filas `ok`. Por tabla: `balance_history` 3/3/0, `finance_categories` 6/6/0, `entertainment_categories` 1/0/1, `entertainment_quotas_history` 1/0/1, `series` 1/0/1, `seasons` 1/0/1, `watch_history` 11/0/11, `backlog` 4/0/4, `work_people` 3/3/0, **`backlog_tags` 0/0/0** y las otras 6 en 0.
+- Historia de los conteos: 31 / 12 / 19 desde el "después" de la 7.3 (2026-11-18). **Sin cambios en la 7.4a** (2026-11-20: `verificar-fase5` = "después", 31 / 12 / 19, un `user_id`) **ni en la 7.4b** (2026-11-21: `verificar-fase5` = "después" en las 16 filas, 31 / 12 / 19, un `user_id`; `auditar-fase6` 18/18 estrictos) **ni en la dirección visual** (2026-11-22: sin SQL; `verificar-fase5` = "después" en las 16 filas, 31 / 12 / 19, un `user_id`) **ni en la 7.5** (2026-11-23: migración 6; `verificar-fase5` = "después" en las 16 filas, 31 / 12 / 19, un `user_id`) **ni en la 7.5b1** (2026-11-25: migración 7; `verificar-fase5` = "después" en las 17 filas, 31 / 12 / 19 y `backlog_tags` 0/0/0, un `user_id`) **ni en la 7.5b2a** (2026-11-28: sin SQL; `verificar-fase5` = "después" en las 17 filas, 31 / 12 / 19 y `backlog_tags` 0/0/0, un `user_id`).
 - **Diferencia con la 6.7** (30 / 26 / 4, que coincide con su `verificar-fase5-poguis.json`):
   - +1 fila viva en `balance_history` (de 2 a 3), un movimiento del usuario;
   - 15 tombstones de entretenimiento: 1 categoría, 1 cuota, 1 serie, 1 temporada y 11 filas de `watch_history`. El usuario los borró desde la app antes de la 7.3, como decidió el diseño (Alcance), y quedan para siempre igual que los de la 6.8.
@@ -26,11 +26,11 @@ Estado al cerrar la Fase 6 (2026-11-11, commit `f97227f`), actualizado al cerrar
 
 ### Registro Dev
 - Mismas **7** migraciones (la 6.ª aplicada antes del APK 1.4.0 y la 7.ª antes del APK 1.4.2, cada una con sus verificaciones: `verificar-fase7-5` 15/15, `verificar-fase7-5b1` 20/20, `verificar-fase2` 22/22, `auditar-fase6` con todos los estrictos ok) y proveedor Google. El registro está **abierto** para pruebas.
-- **Datos de la 7.5b1:** los títulos y las etiquetas de las pruebas de la 7.5b1 (pasos 3.x, 4.x y 6.x) **se conservan hasta cerrar la 7.5b2**, para probar los filtros y el selector. El respaldo final de la 1.4.2 coincidió con `verificar-fase5` de Registro Dev (17/17), con `backlog.tags` en forma canónica y el catálogo sin anomalías.
+- **Datos de la 7.5b1 y la 7.5b2a:** los títulos y las etiquetas de las pruebas de la 7.5b1 (pasos 3.x, 4.x y 6.x) **se conservan hasta cerrar la 7.5b2b**, para probar los filtros y el selector. Desde la 7.5b2a incluyen los títulos de E7 en Películas (zeta, Ábaco, abeja, Abeja, Ñandú, nube, 10 cosas, 2001 y un título larguísimo), con zeta en Mirando y nube en Terminado. El respaldo final de la 1.4.2 coincidió con `verificar-fase5` de Registro Dev (17/17), con `backlog.tags` en forma canónica y el catálogo sin anomalías.
 - **Datos anteriores:** al cerrar la 7.5 el usuario borró desde la app todos los datos de prueba (las categorías de la 7.4b —"Video 7.4b", "Lectura 7.4b"— y de la 7.5, sus series y todo Pendiente, incluido `[prueba F6.3]`). Sus tombstones quedan. Sigue el tombstone "Venta" en `finance_categories` (6.6). El usuario sintético de la 6.2 se borró (cascade verificado).
 
 ### Versiones y commits
-- `app.json`: `versionName` 1.4.4, `versionCode` 18. Para cada APK que se vaya a instalar, subir los dos (las versiones no pueden bajar).
+- `app.json`: `versionName` 1.4.5, `versionCode` 19. Para cada APK que se vaya a instalar, subir los dos (las versiones no pueden bajar).
 - Expo SDK 54 (`expo` 54.0.38), React Native 0.81.5, `expo-sqlite` 16.0.10 (SQLite 3.50.3, sin modo de solo lectura), auth-js 2.118.
 - Commits de la Fase 6:
   - `97fb9b6` / `ceed19b` (6.1)
@@ -50,7 +50,8 @@ Estado al cerrar la Fase 6 (2026-11-11, commit `f97227f`), actualizado al cerrar
   - `c8eb200` (dirección visual) y `6a1722f` (cierre de la dirección visual);
   - `c2c42c2` (7.5, APK 1.4.0 / vc 14, solo Registro Dev), `1f1eec8` (corrección tras la prueba del celular, APK 1.4.1 / vc 15) y `0154e5d` (cierre de la 7.5);
   - `78ae675` (diseño: orden tras la 7.5 y decisiones de O11, O13 y O14);
-  - `1d8d756` (7.5b1, APK 1.4.2 / vc 16, solo Registro Dev), `a0a4cfc` (corrección 1, APK 1.4.3 / vc 17, solo Registro Dev), `78d8755` (corrección 2, APK 1.4.4 / vc 18) y el commit de este cierre.
+  - `1d8d756` (7.5b1, APK 1.4.2 / vc 16, solo Registro Dev), `a0a4cfc` (corrección 1, APK 1.4.3 / vc 17, solo Registro Dev), `78d8755` (corrección 2, APK 1.4.4 / vc 18) y `b743e8f` (cierre de la 7.5b1);
+  - `fa49659` (7.5b2a, APK 1.4.5 / vc 19) y el commit de este cierre.
 
 ### Credenciales (nombres y ubicación, nunca valores)
 - `.env` (fuera de git; plantilla `.env.example`): `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (Poguis) y `EXPO_PUBLIC_SUPABASE_DEV_URL` / `EXPO_PUBLIC_SUPABASE_DEV_PUBLISHABLE_KEY` (Registro Dev). Solo claves `sb_publishable_`; 0 secret keys en los dos proyectos.
@@ -104,7 +105,7 @@ Cerrado: el punto 7 (7.1, ver §5). Los demás siguen pendientes.
      - la reconexión dentro de los 60 s de enfriamiento de auth-js seguida del ciclo por `TOKEN_REFRESHED` (solo en `probar-fase5`);
      - una cuenta Google distinta bloqueada (solo en `probar-fase3`).
    - **Descartado:** el cursor para las tablas vacías (DECISIONES.md, Descartado).
-9. **Rediseño de entretenimiento (subfases 7.3–7.10):** ver `claude/DISENO-ENTRETENIMIENTO.md`. El análisis previo (7.2, §6), el motor puro (7.3, §7), la 7.4a (§8), la 7.4b (§9), la dirección visual (§10) la 7.5 (§11) y la 7.5b1 (§12) están cerrados; el orden siguiente quedó [OK] el 2026-11-23 en el diseño (7.5b2 Pendiente, 7.6, 7.7 Lectura, 7.7b Películas, 7.8…). El rediseño completo de las pantallas va al final, después de la 7.11 (decisión del usuario, 2026-11-22).
+9. **Rediseño de entretenimiento (subfases 7.3–7.10):** ver `claude/DISENO-ENTRETENIMIENTO.md`. El análisis previo (7.2, §6), el motor puro (7.3, §7), la 7.4a (§8), la 7.4b (§9), la dirección visual (§10) la 7.5 (§11), la 7.5b1 (§12) y la 7.5b2a (§13) están cerrados; el orden siguiente quedó [OK] el 2026-11-23 en el diseño (7.5b2b selector y títulos completos, 7.6, 7.7 Lectura, 7.7b Películas, 7.8…). El rediseño completo de las pantallas va al final, después de la 7.11 (decisión del usuario, 2026-11-22).
 10. **FK local `seasons → series` en el pull** (hallazgo de la 7.5, anterior a ella; sin corregir). Las FK locales de la migración 2 son diferidas: si otro dispositivo sube una serie y sus temporadas entre el pull de `series` y el de `seasons` de este, la página de `seasons` falla al confirmar. La excepción sale de `localTx` sin capturar y el runner solo la escribe en la consola: ese ciclo no deja `last_error`, no bloquea filas y no baja las tablas siguientes. El ciclo siguiente lo corrige solo. Probado en `probar-fase7-5` §12a. La 7.5 evitó el mismo problema en `series.backlog_id` dejándolo sin FK local.
 
 ## 4. [PENDIENTE] vigentes (DECISIONES.md)
@@ -335,9 +336,10 @@ Cerrado: el punto 7 (7.1, ver §5). Los demás siguen pendientes.
   - **Android 17 con borde a borde obligatorio:** el `Modal` nativo vive en su propia ventana, el teclado no lo redimensiona, y los eventos de teclado de RN 0.81 son de la ventana de la actividad. De ahí `HojaConTeclado` y `HojasHost`. Plan B documentado y no instalado: `react-native-keyboard-controller` 1.18.5 (Expo SDK 54), que exige `react-native-reanimated` ~4.1.1 y `react-native-worklets` 0.5.1, `KeyboardProvider` y recompilar lo nativo.
   - **Formularios fuera del módulo** con el mismo problema del teclado: Tarjetas, Servicios y Dinero **sí**; Deudas/Préstamos, Estadísticas y Trabajo **probable**. → subfase de pulido, junto con B2. `PendientePicker` pasa a `HojaConTeclado` en la 7.5b2, por su campo de búsqueda (O10).
 - **Observaciones del celular:** O15 (títulos completos dentro de una categoría) en el diseño → 7.5b2.
-- **Siguiente:** la 7.5b2 (Pendiente compacto O12, selector "De Pendiente" dinámico O10, O8 y O15), según el diseño. Se dividió en 7.5b2a (en curso: ver §13) y 7.5b2b (F1).
+- **Siguiente:** la 7.5b2 (Pendiente compacto O12, selector "De Pendiente" dinámico O10, O8 y O15), según el diseño. Se dividió en 7.5b2a (cerrada: ver §13) y 7.5b2b (F1).
 
-## 13. Fase 7.5b2a — Pendiente compacto (O12 + O8) [EN CURSO]
+## 13. Fase 7.5b2a — Pendiente compacto (O12 + O8) [CERRADA 2026-11-28]
+- **Commits:** `fa49659` (implementación, APK 1.4.5 / vc 19) y el commit de este cierre.
 - **Plan aprobado el 2026-11-25**, con dos revisiones:
   - se aceptaron las 7 contradicciones;
   - se decidieron P1–P12;
@@ -347,7 +349,7 @@ Cerrado: el punto 7 (7.1, ver §5). Los demás siguen pendientes.
 - **Sin esquema ni SQL:**
   - `user_version` sigue en 8 y las migraciones de Supabase siguen en 7;
   - `src/data/`, `src/sync/` y `supabase/` no se tocan.
-- **App:** 1.4.5 / vc 19 en `app.json`. **Sin APK todavía.**
+- **App:** 1.4.5 / vc 19, en producción y en Registro Dev.
 - **Qué cambia:**
   - **Cabecera compacta:**
     - título con Buscar, Filtros (contador de 0 a 3) y Etiquetas;
@@ -368,20 +370,83 @@ Cerrado: el punto 7 (7.1, ver §5). Los demás siguen pendientes.
   - sin año va al final también en ascendente, y se usa la otra columna cuando falta la principal;
   - los empates se ordenan por título y después por id.
 - **Pruebas en la PC (etapa A):**
-  - `probar-fase7-5b2a` (nueva): 33 OK;
-  - `probar-tema`: 58 OK (antes 54: la excepción acotada y los íconos, cada uno con su control negativo);
-  - `probar-fase7-5b1`: 51 OK (rutas nuevas y la dependencia `setActiveTab` del arnés);
-  - `probar-fase3`: versión 1.4.5 / 19;
-  - las demás, con los conteos de la 7.5b1.
+  - `probar-fase7-5b2a` (nueva): **33 OK**;
+  - `probar-tema`: **58 OK** (antes 54: la excepción acotada y los íconos, cada uno con su control negativo; los 5 controles de la excepción salen uno por uno en la salida);
+  - `probar-fase7-5b1`: **51 OK** (rutas nuevas y la dependencia `setActiveTab` del arnés);
+  - `probar-fase3`: **104 OK** (versión 1.4.5 / 19);
+  - las demás, con los conteos de la 7.5b1:
+
+    | Suite | OK |
+    |---|---|
+    | fase0 | 22 |
+    | fase1 | 85 |
+    | dryrun1 | 60 |
+    | fase2 | 63 |
+    | fase4 (sola) | 88 |
+    | fase5 | 35 |
+    | fase6 | 13 |
+    | 6-2 | 47 |
+    | 6-5 | 45 |
+    | 6-6 | 29 |
+    | 6-7 | 39 |
+    | 7-1 | 25 |
+    | 7-2 | 17 |
+    | 7-3 | 12 |
+    | 7-4a | 35 |
+    | 7-4b | 24 |
+    | 7-5 | 61 |
+    | date | 24 |
+  - `npx expo-doctor` 18/18; `npx expo export --platform android` sin avisos nuevos (el bundle JS no lleva `Lucide.ttf`);
+  - `escanear-historial` y `verificar-secretos` en 0;
+  - `git diff --stat b743e8f -- src/data src/services/db.js src/entertainment/tags.ts src/entertainment/link.ts` vacío.
+  - En la revisión antes del commit, la prueba funcional de P7 sumó el caso "agregar en la misma sección estando en Mirando → Pendiente" (el código ya lo hacía), dentro del mismo OK.
+- **APK:**
+  - dev `registro-dev-1.4.5-vc19-fa49659.apk`, huella `fac61745…1033b9c`;
+  - release `registro-release-1.4.5-vc19-fa49659.apk`, huella EAS `3132ded2…3e52`;
+  - los dos sin `-mod-` y con `verificar-secretos --apk` en 0;
+  - **fuentes:** `assets/fonts/Lucide.ttf` (814.904 bytes) una sola vez y las 4 Plus Jakarta Sans. El log muestra la tarea `copyFonts` del paquete;
+  - **tamaño:** el APK crece unos 429 KB frente al 1.4.4 (66.388.860 → 66.828.249 bytes el release);
+  - los avisos del build son los mismos que los del 1.4.4.
+- **Registro Dev:**
+  - `install -r` el 2026-11-26 (21:06:14), de vc 18 a 19, mismo `firstInstallTime`;
+  - pruebas del celular A–J todas OK, en modo claro y oscuro:
+    - íconos sin red desde el primer arranque;
+    - cabecera y "+" centrado;
+    - paginador;
+    - hoja Filtros;
+    - orden E7 en Hermes igual que en Node ("Ábaco" antes de "abeja", "Ñandú" después de "nube");
+    - búsqueda y teclado;
+    - memoria de sesión;
+    - formulario y P7;
+    - D6;
+    - sin regresiones en el selector.
+  - Los datos de prueba se conservan hasta cerrar la 7.5b2b (§1).
+- **Producción (2026-11-28), con el protocolo completo:**
+  - respaldo "antes" `registro_respaldo_20261128-075437` (app 1.4.4, v8, outbox vacía);
+  - huella del APK comprobada con `apksigner` antes de instalar;
+  - `install -r` a las 08:03:58, de vc 18 a 19, con el `firstInstallTime` 2026-09-21 07:49:29 antes y después;
+  - respaldo "después" `registro_respaldo_20261128-080725` (app 1.4.5, formato 2, v8, outbox vacía, 0 violaciones de FK, 23 archivos en `meta.backupDirFiles`);
+  - `comparar-sync` antes vs después: idénticos en las 16 tablas, con el mismo saldo;
+  - `verificar-fase5` en Poguis: 17/17 `ok` = "después" (31 / 12 / 19, `backlog_tags` 0/0/0, un `user_id`).
+  - Sin SQL: Supabase sigue con 7 migraciones, `user_version` 8 y 16 tablas.
+- **Hallazgo C4 (no se corrige):** con navegación por gestos, deslizar desde el borde de la pantalla dispara el gesto Atrás de Android y la app sale de Pendiente al inicio. Desde el centro, el paginador funciona.
+  - Se acepta como comportamiento del sistema: evitarlo exigiría `setSystemGestureExclusionRects` con un módulo nativo (contra F3), y Android limita la exclusión a 200 dp por borde.
+  - Si molesta en el uso diario, se revisa en el rediseño completo.
+- **Hallazgo (respaldos): el `.db` suelto `registro_respaldo_20261128-080720.db`.**
+  - **El listado normal tiene 22 archivos:** la pre-migración, 10 pares y el `.db` del propio respaldo. Ese `.db` aparece sin su `.json` porque `meta.backupDirFiles` se arma mientras se escribe el JSON. La retención corre después, desde `HomeScreen`. El "antes" listaba 22.
+  - **El "después" lista 23:** el archivo de más es `registro_respaldo_20261128-080720.db` (401.408 bytes), sin `.json` en el listado, de un respaldo empezado a las 08:07:20, cinco segundos antes del "después".
+  - **Dos hipótesis, sin decidir:**
+    - (a) **dos respaldos a la vez:** un segundo toque en "Respaldar datos" a las 08:07:25 empezó otro mientras el primero todavía armaba su JSON. El listado del segundo se tomó antes de que existiera `080720.json`, que entonces sí estaría en el celular;
+    - (b) **intento que no terminó:** escribió el `.db` y no el JSON (error o cierre de la app).
+  - **Cómo se verifica (tarea de la 7.5b2b):** en el respaldo "antes" de la 7.5b2b, revisar en `meta.backupDirFiles` (solo nombres, tamaños y fechas) si aparece `registro_respaldo_20261128-080720.json`, o si ese sello ya salió por la retención.
+  - **Sin riesgo para los datos:** es una copia más. La retención la cuenta como un respaldo (un sello con un solo archivo ocupa un lugar) y nunca borra los más nuevos, así que no puede tocar uno en curso.
+  - **Mejora → subfase de pulido (B3 en el diseño):** desactivar "Respaldar datos" mientras corre un respaldo, para que un segundo toque no lance otro en paralelo.
 - **Hallazgo (herramientas):** al escribir esta sección con un comando de bash, las comillas invertidas del texto se ejecutaron. Intentaron correr `git diff --stat` y `npm run build:dev\`, y los dos fallaron de inmediato ("invalid option" y "Missing script").
   - **Comprobado:** no hubo ningún efecto. `git status` solo muestra los archivos de la subfase, el último APK sigue siendo el 1.4.4 y `android/app/build.gradle` sigue siendo el del build 1.4.4 (2026-11-25 21:01).
   - **Regla nueva** (en `CLAUDE.md`, Git estricto):
     - nunca escribir contenido de archivos con comandos de shell (heredoc, `echo`, `printf`, `node -e`); usar siempre Write/Edit;
     - ningún comando de build sin que el usuario lo pida.
-- **Siguiente:**
-  1. revisión del usuario;
-  2. commit;
-  3. `npm run build:dev` (comprobando que el APK trae `assets/fonts/Lucide.ttf`);
-  4. prueba en Registro Dev;
-  5. release e instalación con el protocolo;
-  6. cierre.
+- **Siguiente:** la 7.5b2b (O10 + O15), según el diseño:
+  - el selector "De Pendiente" dinámico (O10), con `PendientePicker` en `HojaConTeclado`, F5 y la lista reutilizando `backlogList.ts`;
+  - los títulos completos dentro de una categoría (O15 / F10);
+  - en su respaldo "antes", la comprobación del `.db` suelto de las 08:07:20 (hallazgo de arriba).
