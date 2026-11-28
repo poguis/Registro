@@ -30,7 +30,11 @@ export class File {
         if (this.exists) throw new Error(`El archivo ya existe: ${this.uri}`);
         writeFileSync(toPath(this.uri), '');
     }
-    write(content) { writeFileSync(toPath(this.uri), content); }
+    // 7.5c: globalThis.__fsStubWriteFails(uri) simula un fallo al escribir (el archivo ya creado queda vacío).
+    write(content) {
+        if (globalThis.__fsStubWriteFails && globalThis.__fsStubWriteFails(this.uri)) throw new Error('escritura simulada que falla');
+        writeFileSync(toPath(this.uri), content);
+    }
     // Fase 6.7 (limpieza de respaldos/): texto, lectura de los primeros bytes y borrado.
     async text() { return readFileSync(toPath(this.uri), 'utf8'); }
     open() {

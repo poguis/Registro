@@ -1,7 +1,10 @@
 import * as SQLite from 'expo-sqlite';
 import { File, Directory } from 'expo-file-system';
 import { listBackupDirFiles } from './backup';
-import { planRetention, isKnownBackupName, backupPairKey, stampOf } from './backupRetention';
+import { planRetention, backupPairKey, stampOf, safeBackupPath } from './backupRetention';
+
+// La guarda de rutas vive en backupRetention.ts desde la 7.5c (la usa también backup.js, G2).
+export { safeBackupPath };
 
 // Limpieza de la carpeta respaldos/ (Fase 6.7). Decide con planRetention (función pura) y borra
 // SOLO dentro de respaldos/. Nunca lanza: un fallo en un archivo no detiene a los demás ni rompe la
@@ -27,7 +30,17 @@ import { planRetention, isKnownBackupName, backupPairKey, stampOf } from './back
 export const PASSWORD_CUTOFF_STAMP = '20261101-124039';
 const PLACEHOLDER = '[OCULTO]';
 const AUX = ['-journal', '-wal', '-shm'];
-const SAFE_NAME = /^[A-Za-z0-9._-]+$/;
+// 7.5c (G5): tiempo límite por archivo inspeccionado. Promise.race NO cancela la llamada nativa
+// colgada: expo-sqlite corre cada función asíncrona en Dispatchers.IO (un grupo de hilos), con un
+// manejador sqlite3 propio por conexión, y los bloqueos de SQLite son por archivo, así que una
+// llamada colgada solo retiene esa copia (nunca la BD principal ni otra conexión).
+export const INSPECT_TIMEOUT_MS = 10000;
+const TIMEOUT = Symbol('tiempo límite');
+const conTiempoLimite = (promesa, ms) => {
+    let t = null;
+    const limite = new Promise((resolve) => { t = setTimeout(() => resolve(TIMEOUT), ms); });
+    return Promise.race([promesa, limite]).finally(() => clearTimeout(t));
+};
 
 const dirname = (path) => path.substring(0, path.lastIndexOf('/'));
 const toFileUri = (path) => (path.startsWith('file://') ? path : `file://${path}`);
@@ -101,18 +114,6 @@ const fallbackHasPassword = (name, header) => {
     return !!stamp && stamp < PASSWORD_CUTOFF_STAMP;
 };
 
-// Ruta segura para borrar: nombre reconocido, sin separadores ni "..", dentro de respaldos/ y
-// distinta de la BD principal.
-export function safeBackupPath(dirPath, databasePath, name) {
-    if (typeof name !== 'string' || !SAFE_NAME.test(name) || name.includes('..') || !isKnownBackupName(name)) return null;
-    const dir = stripUri(dirPath).replace(/\/+$/, '');
-    if (!dir.endsWith('/respaldos')) return null;
-    const full = `${dir}/${name}`;
-    if (full === stripUri(databasePath)) return null;
-    if (dirname(full) !== dir) return null;
-    return full;
-}
-
 // ¿Existe la carpeta respaldos/ junto a la BD? (sin ella no hay nada que limpiar).
 export function hasBackupDir(databasePath) {
     try {
@@ -122,8 +123,8 @@ export function hasBackupDir(databasePath) {
     }
 }
 
-export async function cleanupBackupDir({ databasePath, keepBackups = 10, protectKeys = [] } = {}) {
-    const summary = { deleted: 0, deletedBytes: 0, kept: 0, unknown: 0, failed: 0, verified: 0, unverified: 0, withPassword: 0, auxFiles: 0 };
+export async function cleanupBackupDir({ databasePath, keepBackups = 10, protectKeys = [], inspectTimeoutMs = INSPECT_TIMEOUT_MS } = {}) {
+    const summary = { deleted: 0, deletedBytes: 0, kept: 0, unknown: 0, failed: 0, verified: 0, unverified: 0, withPassword: 0, auxFiles: 0, timedOut: 0 };
     try {
         if (!databasePath) return summary;
         const dirPath = `${dirname(stripUri(databasePath))}/respaldos`;
@@ -140,7 +141,15 @@ export async function cleanupBackupDir({ databasePath, keepBackups = 10, protect
             if (!pending.length) break;
             for (const f of pending) {
                 checked.add(f.name);
-                const r = f.name.endsWith('.json') ? await inspectJson(dirPath, f.name) : await inspectDb(dirPath, f.name);
+                const isJson = f.name.endsWith('.json');
+                let r = await conTiempoLimite(isJson ? inspectJson(dirPath, f.name) : inspectDb(dirPath, f.name), inspectTimeoutMs);
+                if (r === TIMEOUT) {
+                    // Sin respuesta a tiempo: no verificado, decide la cabecera (lectura síncrona) y, si es
+                    // un .db, no se borra en esta pasada (la conexión colgada podría seguir con el archivo).
+                    summary.timedOut++;
+                    r = { verified: false, header: isJson ? null : readHeader(new File(toFileUri(`${dirPath}/${f.name}`))), aux: false };
+                    if (!isJson) blocked.add(f.name);
+                }
                 if (r.verified) summary.verified++; else summary.unverified++;
                 if (r.aux) { blocked.add(f.name); summary.auxFiles++; }
                 const has = r.verified ? r.password : fallbackHasPassword(f.name, r.header);

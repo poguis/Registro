@@ -166,7 +166,7 @@ const D4_KEEP = [
     // pares incompletos
     const incomplete = [...mk(stamps.slice(0, 3)), { name: `registro_respaldo_${stamps[3]}.db`, size: 10 }, { name: `registro_respaldo_${stamps[4]}.json`, size: 10 }];
     p = planRetention(incomplete, { keepBackups: 4 });
-    cases.push(['pares incompletos: cuentan como un par (solo .db o solo .json)', p.keep.length === 6 && p.remove.length === 2 && p.remove.every((f) => f.name.includes(stamps[0]))]);
+    cases.push(['pares incompletos más nuevos que el último par completo: cuentan como un par (solo .db o solo .json)', p.keep.length === 6 && p.remove.length === 2 && p.remove.every((f) => f.name.includes(stamps[0]))]);
     // desconocidos
     const unknown = [{ name: 'app_registro_v3.db', size: 1 }, { name: 'nota.txt', size: 1 }, { name: `registro_respaldo_${stamps[13]}.db-journal`, size: 1 }, { name: 'registro_respaldo_2026.db', size: 1 }];
     p = planRetention([...mk(stamps), ...unknown]);

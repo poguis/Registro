@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { View, TouchableOpacity, StyleSheet, Dimensions, ScrollView } from 'react-native';
 import { Text } from '../components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme, FONT, RADIUS } from '../contexts/ThemeContext';
 import { useSheet } from '../hooks/useSheet';
-import { backupAndShare } from '../services/backup';
+import { backupAndShare, backupButtonText } from '../services/backup';
 import db from '../services/db';
 import { showBackupResult } from './backupResult';
 import SyncStatus from './SyncStatus';
@@ -12,7 +12,8 @@ import SyncStatus from './SyncStatus';
 const { width } = Dimensions.get('window');
 
 // tone: un tono de identidad del tema (theme.tones.*), con fg (borde) y bg (fondo del ícono).
-const MenuButton = ({ title, icon, tone, onPress, theme, disabled = false }) => (
+// lineas: líneas del título (1 por defecto; el botón de respaldo usa 2 para su aviso, 7.5c).
+const MenuButton = ({ title, icon, tone, onPress, theme, disabled = false, lineas = 1 }) => (
     <TouchableOpacity
         style={[styles.menuButton, { borderLeftColor: tone.fg, backgroundColor: theme.surface, shadowColor: theme.shadow, opacity: disabled ? 0.6 : 1 }]}
         onPress={onPress}
@@ -22,7 +23,7 @@ const MenuButton = ({ title, icon, tone, onPress, theme, disabled = false }) => 
         <View style={[styles.iconContainer, { backgroundColor: tone.bg }]}>
             <Text style={styles.iconText}>{icon}</Text>
         </View>
-        <Text style={[styles.menuButtonText, { color: theme.ink }]} numberOfLines={1} ellipsizeMode="tail">{title}</Text>
+        <Text style={[styles.menuButtonText, { color: theme.ink }]} numberOfLines={lineas} ellipsizeMode="tail">{title}</Text>
         <Text style={[styles.arrow, { color: theme.muted }]}>›</Text>
     </TouchableOpacity>
 );
@@ -33,23 +34,26 @@ const MenuButton = ({ title, icon, tone, onPress, theme, disabled = false }) => 
 export default function HomeScreen({ user, onLogout, onNavigate, notice, devTools }) {
     const { isDarkMode, toggleTheme, theme } = useTheme();
     const { confirm, informar, avisar } = useSheet();
-    const [isBackingUp, setIsBackingUp] = useState(false);
+    // 7.5c (G6, B3): la guarda es un ref (dos toques en el mismo cuadro no lanzan dos respaldos);
+    // `backupPhase` ('generando' → 'compartiendo' → null) desactiva el botón y elige su texto.
+    const backupRunning = useRef(false);
+    const [backupPhase, setBackupPhase] = useState(null);
 
-    // Respaldo: copia física (.db) + JSON, y menú de compartir para sacarlos del teléfono.
+    // Respaldo: copia física (.db) + JSON, limpieza de respaldos/ (esperada, con techo; protege el
+    // recién creado) y después el menú de compartir para sacarlos del teléfono (7.5c, G1).
     const handleBackup = async () => {
-        if (isBackingUp) return;
-        setIsBackingUp(true);
+        if (backupRunning.current) return;
+        backupRunning.current = true;
+        setBackupPhase('generando');
         try {
-            const summary = await backupAndShare();
-            // Fase 6.7: limpieza de respaldos/ solo cuando el .db y el .json nuevos ya están escritos;
-            // el respaldo recién creado está protegido. Nunca bloquea ni falla el respaldo.
-            db.cleanupBackups(summary.stamp).catch(() => {});
+            const summary = await backupAndShare({ cleanup: (stamp) => db.cleanupBackups(stamp), onPhase: setBackupPhase });
             showBackupResult(confirm, summary, 'Asegúrate de guardarlos fuera del teléfono (Drive, correo o PC).');
         } catch (error) {
             console.error('Error creating backup:', error);
             informar('Error', `No se pudo generar el respaldo. Tus datos no se modificaron.\n\n${error.message}`);
         } finally {
-            setIsBackingUp(false);
+            backupRunning.current = false;
+            setBackupPhase(null);
         }
     };
 
@@ -156,12 +160,13 @@ export default function HomeScreen({ user, onLogout, onNavigate, notice, devTool
                 <Text style={[styles.sectionTitle, { color: theme.ink, marginTop: 10 }]}>Datos</Text>
 
                 <MenuButton
-                    title={isBackingUp ? 'Generando respaldo…' : 'Respaldar datos'}
+                    title={backupButtonText(backupPhase)}
                     icon="💾"
                     tone={theme.tones.pizarra}
                     onPress={handleBackup}
                     theme={theme}
-                    disabled={isBackingUp}
+                    disabled={backupPhase !== null}
+                    lineas={2}
                 />
 
                 {devTools && (

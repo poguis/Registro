@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, ActivityIndicator, BackHandler } from 'react-native';
+import { View, ActivityIndicator, BackHandler, AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import LoginScreen from './src/screens/LoginScreen';
 import HomeScreen from './src/screens/HomeScreen';
@@ -24,6 +24,8 @@ import { useAuth } from './src/auth/useAuth';
 import { getVariant } from './src/auth/redirect';
 import { afterGoogleLogin, confirmLink, resolveStartupIdentity, chooseLocalUser } from './src/auth/accountFlow';
 import { startSyncTriggers } from './src/sync/controller';
+import { crearPuestaAlDia } from './src/services/puestaAlDiaRespaldos';
+import { ocupado as respaldosOcupados } from './src/services/bloqueoRespaldos';
 import { ThemeProvider, useTheme } from './src/contexts/ThemeContext';
 import { SheetProvider } from './src/contexts/SheetContext';
 import { useSheet } from './src/hooks/useSheet';
@@ -138,6 +140,22 @@ function AppContent() {
     if (!user || !user.linked) return undefined;
     return startSyncTriggers();
   }, [user]);
+
+  // 7.5c (G1.3, P3): puesta al día de la limpieza de respaldos/ si quedó una sin terminar (marca
+  // backup_cleanup_pending). Solo con la BD lista (nunca antes de init ni con la pantalla de error),
+  // al abrir y al volver a primer plano, con su propio listener de AppState (el de la sync solo
+  // existe con la sync encendida y la cuenta vinculada); se quita al desmontar.
+  useEffect(() => {
+    if (!isReady || dbError) return undefined;
+    const puestaAlDia = crearPuestaAlDia({
+      hayPendiente: () => db.isBackupCleanupPending(),
+      limpiar: () => db.cleanupBackups(),
+      ocupado: respaldosOcupados,
+    });
+    puestaAlDia.alAbrir();
+    const sub = AppState.addEventListener('change', (estado) => { puestaAlDia.alCambiarEstado(estado); });
+    return () => sub.remove();
+  }, [isReady, dbError]);
 
   const handleBack = useCallback(() => {
     // Fase 7.5b1 (1.4.3): con una hoja con teclado abierta, Atrás la cierra y nunca navega. Este es

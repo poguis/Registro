@@ -17,11 +17,16 @@ import * as tags from '../data/repositories/tags';
 import * as work from '../data/repositories/work';
 import { getAppSyncConfig } from '../sync/config';
 import { cleanupBackupDir, hasBackupDir } from './backupCleanup';
+import { exclusivo } from './bloqueoRespaldos';
 
 // Limpieza de respaldos/ (Fase 6.7): marca de la primera limpieza y resumen (solo conteos) en sync_meta.
 const BACKUP_CLEANUP_FIRST = 'backup_cleanup_first_at';
 const BACKUP_CLEANUP_LAST_AT = 'backup_cleanup_last_at';
 const BACKUP_CLEANUP_LAST_SUMMARY = 'backup_cleanup_last_summary';
+// 7.5c (G1, G5): marca de limpieza pendiente (se pone al empezar y se quita al terminar; si queda
+// puesta, la recupera la puesta al día) y fecha de inicio de la última limpieza.
+const BACKUP_CLEANUP_PENDING = 'backup_cleanup_pending';
+const BACKUP_CLEANUP_STARTED = 'backup_cleanup_started_at';
 
 // Fachada de datos usada por las pantallas. Mantiene los nombres y las formas de
 // retorno ({ success, ... }) de siempre y delega en los repositorios de src/data.
@@ -58,6 +63,9 @@ class DatabaseService {
         const conn = await SQLite.openDatabaseAsync(DB_NAME);
         // foreign_keys no tiene efecto dentro de una transacción: se fija al abrir.
         await conn.execAsync('PRAGMA foreign_keys = ON;');
+        // 7.5c (ajuste 1): en modo de diario clásico, confirmar necesita el bloqueo exclusivo; si la
+        // conexión de un respaldo está leyendo, sin espera la confirmación fallaría con SQLITE_BUSY.
+        await conn.execAsync('PRAGMA busy_timeout = 5000;');
         return conn;
     }
 
@@ -111,22 +119,54 @@ class DatabaseService {
         }
     }
 
-    // --- LIMPIEZA DE RESPALDOS (Fase 6.7) ---
+    // --- LIMPIEZA DE RESPALDOS (Fase 6.7; marcas, bloqueo y unión desde la 7.5c) ---
     // Retención de respaldos/ (backupRetention.ts + backupCleanup.js): solo borra dentro de esa
-    // carpeta. Nunca lanza; deja en sync_meta la fecha y un resumen sin nombres.
-    async _runBackupCleanup(protectKeys, first) {
-        const databasePath = this.db && this.db.databasePath;
-        if (!hasBackupDir(databasePath)) return null; // nada que limpiar (p. ej. pruebas sin carpeta)
-        const summary = await cleanupBackupDir({ databasePath, protectKeys });
-        const now = new Date().toISOString();
-        const values = [[BACKUP_CLEANUP_LAST_AT, now], [BACKUP_CLEANUP_LAST_SUMMARY, JSON.stringify(summary)]];
-        if (first) values.push([BACKUP_CLEANUP_FIRST, now]);
-        await enqueue(async () => {
+    // carpeta. Deja en sync_meta la fecha y un resumen sin nombres.
+    // 7.5c: corre dentro de bloqueoRespaldos.exclusivo (nunca dos limpiezas a la vez ni junto con un
+    // respaldo); las escrituras de sync_meta van por la cola DESPUÉS de tomar el bloqueo (orden de los
+    // bloqueos: exclusivo → enqueue). Al empezar pone la marca pendiente y la fecha de inicio; al
+    // terminar quita la marca y escribe la fecha y el resumen. Dos limpiezas sin respaldo protegido
+    // pedidas a la vez (puesta al día) se unen en una sola ejecución.
+    _runBackupCleanup(protectKeys, first) {
+        const join = !first && protectKeys.length === 0;
+        if (join && this._sharedCleanup) return this._sharedCleanup;
+        const run = exclusivo(async () => {
+            const databasePath = this.db && this.db.databasePath;
+            if (!hasBackupDir(databasePath)) return null; // nada que limpiar (p. ej. pruebas sin carpeta)
+            const started = new Date().toISOString();
+            await this._writeSyncMeta([[BACKUP_CLEANUP_PENDING, started], [BACKUP_CLEANUP_STARTED, started]]);
+            const summary = await cleanupBackupDir({ databasePath, protectKeys });
+            const now = new Date().toISOString();
+            const values = [[BACKUP_CLEANUP_LAST_AT, now], [BACKUP_CLEANUP_LAST_SUMMARY, JSON.stringify(summary)], [BACKUP_CLEANUP_PENDING, null]];
+            if (first) values.push([BACKUP_CLEANUP_FIRST, now]);
+            await this._writeSyncMeta(values);
+            return summary;
+        });
+        if (join) {
+            this._sharedCleanup = run;
+            run.then(() => {}, () => {}).then(() => { if (this._sharedCleanup === run) this._sharedCleanup = null; });
+        }
+        return run;
+    }
+
+    _writeSyncMeta(values) {
+        return enqueue(async () => {
             for (const [k, v] of values) {
                 await this.db.runAsync('INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [k, v]);
             }
         });
-        return summary;
+    }
+
+    // 7.5c (G1.3): ¿quedó una limpieza sin terminar? (la marca se puso y no se quitó).
+    async isBackupCleanupPending() {
+        if (!this.db) return false;
+        try {
+            const row = await this.db.getFirstAsync('SELECT value FROM sync_meta WHERE key = ?', [BACKUP_CLEANUP_PENDING]);
+            return !!(row && row.value);
+        } catch (error) {
+            console.error('Error reading backup cleanup mark:', error);
+            return false;
+        }
     }
 
     async _initialBackupCleanup() {

@@ -20,7 +20,9 @@ import { createRequire } from 'node:module';
 const shimUrl = new URL('./expo-sqlite-shim.mjs', import.meta.url).href;
 const backupStubUrl = new URL('./backup-stub.mjs', import.meta.url).href;
 const fileSystemStubUrl = new URL('./expo-file-system-stub.mjs', import.meta.url).href;
-const sharingStubUrl = 'data:text/javascript,export const isAvailableAsync=async()=>true;export const shareAsync=async()=>{};';
+// expo-sharing: no hace nada; si una prueba define globalThis.__shareHook(uri), lo llama (7.5c: orden
+// del respaldo). Sin el gancho, idéntico a antes.
+const sharingStubUrl = 'data:text/javascript,export const isAvailableAsync=async()=>true;export const shareAsync=async(u)=>{if(globalThis.__shareHook)await globalThis.__shareHook(u);};';
 const authStubsUrl = new URL('./auth-stubs.mjs', import.meta.url).href;
 const stub = (code) => `data:text/javascript,${encodeURIComponent(code)}`;
 const cryptoStubUrl = stub(`import { CryptoStub as C } from '${authStubsUrl}'; export const { randomUUID, getRandomBytes, getRandomValues, digest, CryptoDigestAlgorithm } = C;`);

@@ -12,6 +12,10 @@
 // Reglas, en este orden:
 //   1. Un par de respaldo con algún archivo con la contraseña antigua se borra ENTERO y no ocupa
 //      ninguno de los puestos (DECISIONES.md, 6.7, regla 3: nunca se conserva una copia con la contraseña).
+//   1b. (7.5c, G3, decisión del usuario que cambia la regla de la 6.7) Un sello INCOMPLETO (un solo
+//      archivo: solo .db o solo .json), no protegido y más viejo que el par completo más reciente,
+//      se borra SIN abrirlo (no entra en `keep`, así que el ejecutor nunca lo verifica) y no ocupa
+//      puesto. Un sello incompleto más nuevo que el último par completo sigue como antes.
 //   2. De los pares restantes se conservan los `keepBackups` más recientes (por sello y sufijo); los
 //      pares protegidos (el respaldo recién creado) se conservan siempre.
 //   3. De las copias pre-migración sin contraseña se conserva la más reciente.
@@ -46,6 +50,22 @@ export function stampOf(name: string): string | null {
     if (m) return m[2];
     m = RE_PRE_LINK.exec(name);
     return m ? m[1] : null;
+}
+
+// Ruta segura para borrar (6.7; en este módulo puro desde la 7.5c para que backup.js la use sin una
+// importación circular): nombre reconocido, sin separadores ni "..", dentro de respaldos/ y distinta
+// de la BD principal. Devuelve la ruta sin "file://" o null.
+const SAFE_NAME = /^[A-Za-z0-9._-]+$/;
+const stripUri = (p: string) => p.replace(/^file:\/\//, '');
+const dirOf = (p: string) => p.substring(0, p.lastIndexOf('/'));
+export function safeBackupPath(dirPath: string, databasePath: string, name: unknown): string | null {
+    if (typeof name !== 'string' || !SAFE_NAME.test(name) || name.includes('..') || !isKnownBackupName(name)) return null;
+    const dir = stripUri(dirPath).replace(/\/+$/, '');
+    if (!dir.endsWith('/respaldos')) return null;
+    const full = `${dir}/${name}`;
+    if (full === stripUri(databasePath)) return null;
+    if (dirOf(full) !== dir) return null;
+    return full;
 }
 
 // Orden: sello, luego sufijo numérico (sin sufijo = 0).
@@ -83,13 +103,23 @@ export function planRetention(files: BackupFile[], opts: RetentionOptions = {}):
     }
 
     // 1–2. Respaldos manuales.
-    const clean: [string, { order: string; files: BackupFile[] }][] = [];
+    let clean: [string, { order: string; files: BackupFile[] }][] = [];
     for (const [key, p] of pairs) {
         if (p.files.some((f) => pw.has(f.name))) {
             for (const f of p.files) plan.remove.push(item(f, pw.has(f.name) ? 'contiene la contraseña antigua' : 'par de una copia con la contraseña antigua'));
         } else {
             clean.push([key, p]);
         }
+    }
+    // 1b. Sellos incompletos más viejos que el par completo (sin contraseña) más reciente.
+    const isComplete = (p: { files: BackupFile[] }) => new Set(p.files.map((f) => f.name.split('.').pop())).size === 2;
+    const newestComplete = clean.filter(([, p]) => isComplete(p)).map(([, p]) => p.order).sort().pop() ?? null;
+    if (newestComplete) {
+        clean = clean.filter(([key, p]) => {
+            if (isComplete(p) || protect.has(key) || p.order >= newestComplete) return true;
+            for (const f of p.files) plan.remove.push(item(f, 'respaldo incompleto, más viejo que el último par completo (no se abre)'));
+            return false;
+        });
     }
     clean.sort((a, b) => (a[1].order < b[1].order ? 1 : a[1].order > b[1].order ? -1 : 0));
     const kept = new Set(clean.slice(0, keepBackups).map(([key]) => key));

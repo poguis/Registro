@@ -551,3 +551,19 @@ Con ella queda cerrada la **7.5b2 completa** (O8–O12 y O15).
     5. pruebas: `planRetention` con sueltos, un ejecutor con una apertura que nunca termina, `createBackup` con el JSON fallando y el choque de dos conexiones de `node:sqlite` en modo clásico con y sin `busy_timeout`.
 - **B3 sigue valiendo** y va con B4 en la 7.5c: la guarda de `HomeScreen.js:40` lee el estado de la última renderización (dos toques en el mismo cuadro pasan los dos), así que hace falta un `useRef` además del botón desactivado. Ahora, además, la limpieza puede solaparse con un respaldo nuevo.
 - **Siguiente:** la **7.5c** (B3 + B4: robustez del respaldo y de la limpieza; sin esquema ni SQL, un APK), que todavía no se planifica. Después, la 7.6 según el orden de trabajo del diseño.
+
+## 15. Fase 7.5c — respaldos robustos (B3 + B4) [EN CURSO]
+- **Plan aprobado el 2026-11-28** con los ajustes 1–3 (`busy_timeout` en la conexión principal, techo de ~20 s de la espera de la limpieza, orden de los bloqueos) y P1–P5. Decisiones G1–G6 en `claude/DISENO-ENTRETENIMIENTO.md` (Decisiones de la 7.5c); reglas en DECISIONES.md (6.7, cambio G3; Interfaz, Respaldos robustos).
+- **Sin esquema, SQL ni migraciones.** `user_version` 8, 7 migraciones de Supabase. No se tocan `src/sync/`, `src/data/` ni el formato 2 del respaldo.
+- **App:** 1.4.7 / vc 21 en `app.json`. **Sin APK todavía.**
+- **Qué cambia:**
+  - `backup.js`: orden copia → JSON → limpieza esperada (techo 20 s) → compartir; la cola de escrituras retenida durante la copia y el JSON (tope 30 s); `busy_timeout` en sus conexiones; borrado de los archivos de un intento fallido (G2, P4); textos del botón.
+  - `backupRetention.ts`: sellos incompletos (G3) y `safeBackupPath` (movido desde `backupCleanup.js`, que lo reexporta).
+  - `backupCleanup.js`: tiempo límite de 10 s por archivo y `timedOut` en el resumen.
+  - `db.js`: `busy_timeout` en la conexión principal (ajuste 1), la marca pendiente y `started_at`, el bloqueo de respaldos y la unión de limpiezas, `isBackupCleanupPending`.
+  - Nuevos: `src/services/bloqueoRespaldos.js` y `src/services/puestaAlDiaRespaldos.js`.
+  - `HomeScreen` y `DatabaseErrorScreen`: guarda `useRef` y fases del botón (G6); `App.js`: la puesta al día con su listener de `AppState`.
+- **Ajuste 1, análisis:** en modo de diario clásico (la BD no tiene `-wal`), confirmar una transacción necesita el bloqueo EXCLUSIVO, que no se concede mientras otra conexión tiene un bloqueo de lectura. Si el tope de 30 s suelta la cola con la conexión del respaldo todavía leyendo (VACUUM o los `SELECT` del JSON), la confirmación de la principal recibiría SQLITE_BUSY de inmediato. Confirmado con dos conexiones `node:sqlite` reales (una en otro hilo sosteniendo el bloqueo): sin `busy_timeout` falla, con él espera y confirma. Por eso la conexión principal fija `PRAGMA busy_timeout = 5000` en `db.js` `_open`.
+- **Pruebas en la PC:** `probar-fase7-5c` (nueva): **37 OK**; `probar-fase6-7`: **39 OK** sin cambios de resultado (solo el nombre de un caso); `probar-fase7-5b2b`: la versión pasa a "al menos 1.4.6 / 20"; `probar-fase3`: versión 1.4.7 / 21. Ganchos de prueba nuevos (inactivos por defecto) en `scripts/lib`: `__sqliteHook` / `__sqliteOpenHook` (shim de expo-sqlite), `__fsStubWriteFails` (stub de expo-file-system) y `__shareHook` (stub de expo-sharing).
+- **Hallazgo (herramientas):** escribir un archivo puede cambiar sus finales de línea sin cambiar el contenido (le pasó a `src/screens/backupResult.js`, que el usuario restauró tras comprobar que `git diff --ignore-cr-at-eol` salía vacío). Antes de cada commit se revisa con `git diff --ignore-cr-at-eol`: en el commit de la 7.5c, `git diff --stat` y `git diff --ignore-cr-at-eol --stat` coincidieron en los 18 archivos modificados.
+- **Siguiente:** revisión del usuario → commit → `npm run build:dev` → prueba en Registro Dev → release e instalación con el protocolo → cierre.
