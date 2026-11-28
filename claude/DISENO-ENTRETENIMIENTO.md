@@ -4,7 +4,7 @@ Estados: [OK] decidido por el usuario · [PROPUESTA] sugerido, se confirma en la
 
 Origen: respuestas del usuario del 2026-11-17 y resultados de la 7.2 (commit `d55b5e1`: `docs/ENTRETENIMIENTO-ACTUAL.md` y `scripts/probar-fase7-2.mjs`, 17 OK). R1–R14 y C1–C14 remiten a ese documento y a esa suite.
 
-**Estado: vigente.** 7.5b2a cerrada (2026-11-28, `fa49659`, app 1.4.5 / vc 19: Pendiente compacto, O12 y O8); 7.5b2b en curso (selector "De Pendiente" dinámico O10 y títulos completos O15; app 1.4.6 / vc 20 sin APK; F1, orden confirmado el 2026-11-23, ver Orden de trabajo). Se actualiza al cerrar cada subfase, y cualquier cambio de criterio se marca aquí.
+**Estado: vigente.** 7.5b2 completa cerrada (2026-11-28): la 7.5b2a (`fa49659`, app 1.4.5 / vc 19: Pendiente compacto, O12 y O8) y la 7.5b2b (`d1f0cb8`, app 1.4.6 / vc 20: selector "De Pendiente" dinámico O10 y títulos completos O15). Sigue la 7.5c (B3 + B4, robustez del respaldo y de la limpieza), intercalada el 2026-11-28 antes de la 7.6 (ver Orden de trabajo). Se actualiza al cerrar cada subfase, y cualquier cambio de criterio se marca aquí.
 
 ## Alcance y datos
 - [OK] Datos existentes de entretenimiento en producción (1 categoría de video, 1 serie, 1 temporada y 11 filas en `watch_history`): el usuario los borra desde la app (borrado lógico) y el rediseño no los migra. Sus tombstones quedan en el celular y en Poguis, igual que los de la 6.8. Las migraciones nuevas tienen que tolerar tombstones.
@@ -65,7 +65,7 @@ Origen: respuestas del usuario del 2026-11-17 y resultados de la 7.2 (commit `d5
 - [OK] **P-f.** El selector de etiquetas va DENTRO del formulario (`EtiquetasCampo`); el filtro (`EtiquetasFiltroHoja`) y la gestión (`EtiquetasGestionHoja`) son hojas propias. La 7.5b2 solo las cambia de lugar.
   - **Nota 7.5b2a:** el filtro pasa adentro de la hoja "Filtros" como bloque de chips (`EtiquetasFiltroHoja.js` → `EtiquetasFiltro.js`), con la misma semántica E8. La gestión sigue siendo su propia hoja.
 
-### Decisiones de la 7.5b2 [OK] (2026-11-25; plan de la 7.5b2a aprobado el 2026-11-25 con sus ajustes; aplicadas en la 7.5b2a: `fa49659`, 1.4.5 / vc 19; F5 y F10 son de la 7.5b2b)
+### Decisiones de la 7.5b2 [OK] (2026-11-25; plan de la 7.5b2a aprobado el 2026-11-25 con sus ajustes; todas aplicadas: F1–F4 y F6–F9 en la 7.5b2a, `fa49659`, 1.4.5 / vc 19; F5 (con el ajuste «sin candidatos → Todos») y F10–F14 en la 7.5b2b, `d1f0cb8`, 1.4.6 / vc 20)
 - [OK] **F1.** La 7.5b2 son dos subfases, cada una con su APK y su ciclo completo:
   - la **7.5b2a** (O12 + O8: Pendiente compacto);
   - después la **7.5b2b** (O10: selector "De Pendiente" dinámico; O15: títulos completos).
@@ -133,7 +133,7 @@ Origen: respuestas del usuario del 2026-11-17 y resultados de la 7.2 (commit `d5
   - en el título del detalle;
   - en las filas del Registro de capítulos o tomos.
 
-  El nombre de la categoría no cambia: 2 líneas con elipsis en la cabecera y en la lista de categorías. Es una excepción a «Nombres largos» de DECISIONES.md (Interfaz) y se anota al cerrar la 7.5b2b.
+  El nombre de la categoría no cambia: 2 líneas con elipsis en la cabecera y en la lista de categorías. Es una excepción a «Nombres largos» de DECISIONES.md (Interfaz), anotada allí al cerrar la 7.5b2b.
 - [OK] **O12, tipos:** los 4 tipos van en **una fila fija sin desplazamiento horizontal** (`FilaTipos`), con columnas de igual ancho, ícono arriba y etiqueta corta en 1 línea; el elegido, con `accent`/`soft`.
 - [OK] **O8:** el "+" de agregar se dibuja con el ícono `plus`, centrado vertical y horizontalmente en su botón.
 - [OK] **Cambios de orden declarados** frente a la 1.4.4 (`b743e8f`; probados con resultados escritos a mano en `probar-fase7-5b2a`, E6–E8):
@@ -149,7 +149,7 @@ Origen: respuestas del usuario del 2026-11-17 y resultados de la 7.2 (commit `d5
   - el módulo puro `src/entertainment/backlogList.ts` filtra, ordena y cuenta en memoria. Lo reutiliza el selector en la 7.5b2b;
   - `src/data/` no cambió.
 
-**Decisiones de la 7.5b2b** (2026-11-28; plan aprobado con sus ajustes; en curso):
+**Decisiones de la 7.5b2b** (2026-11-28; plan aprobado con sus ajustes; aplicadas: `d1f0cb8`, 1.4.6 / vc 20, verificadas en el celular):
 - [OK] **F11.** Los filtros van **dentro del selector**, sin una hoja encima de otra:
   - arriba la búsqueda;
   - después la fila de tipo con íconos (video: Todos / Serie / Anime; lectura: Todos / Libro / Cómic / Manga);
@@ -270,7 +270,8 @@ Lista viva. Cada observación se asigna a una subfase cuando se planifica; las d
 - O7 (dirección visual): textos de las alertas que se pueden mejorar y que **no se cambiaron** en la dirección visual: "¿Estás seguro?" al eliminar una serie u obra (no dice qué se borra), "Mover a:" en "¡Completada!", y 'Error' + "Falta categoría" / "Selecciona persona" en Dinero (muy secos). → subfase de pulido.
 - B1 (dirección visual): en Dinero, "Seleccionar Rango" usa `now`, que no está definido; si el año queda vacío, la pantalla lanza un error. Es previo a la subfase y no se corrigió (era solo visual). → subfase de pulido.
 - B2 (dirección visual): el formulario de Trabajo no tiene `onRequestClose`, así que Atrás no lo cierra (igual que antes). → subfase de pulido.
-- B3 (7.5b2a, respaldos): desactivar "Respaldar datos" mientras corre un respaldo, para que un segundo toque no lance otro en paralelo. Viene del `.db` suelto `registro_respaldo_20261128-080720.db` del respaldo "después" de producción (`claude/TRASPASO-FASE7.md`, §13). → subfase de pulido.
+- B3 (7.5b2a, respaldos): desactivar "Respaldar datos" mientras corre un respaldo, para que un segundo toque no lance otro en paralelo. Viene del `.db` suelto `registro_respaldo_20261128-080720.db` del respaldo "después" de producción (`claude/TRASPASO-FASE7.md`, §13). Además, la guarda de `HomeScreen` lee el estado de la última renderización: hace falta un `useRef` además del botón desactivado. ~~→ subfase de pulido.~~ **→ 7.5c** (decisión del 2026-11-28, junto con B4).
+- B4 (7.5b2b, respaldos): durante horas ninguna limpieza de `respaldos/` terminó (tras los respaldos de las 08:07:25, 12:57:04 y 13:02:15 del 2026-11-28), sin registro y con la cola de escrituras activa; la de las 16:14:32 se puso al día (27 → 21 archivos). La lógica soporta los `.db` sueltos (reproducción en la PC); lo que falta es un tiempo límite y un rastro cuando la limpieza no termina. Los `.db` sueltos vienen de respaldos cuyo JSON falló al salir de la app mientras se generaban (hipótesis fuerte: «database is locked» con el commit de la sync, sin `busy_timeout`). Sin riesgo para los datos. Detalle en `claude/TRASPASO-FASE7.md`, §14. **→ 7.5c.**
 - Hallazgo (7.5): en el formulario de categorías de lectura, el límite (`series_count`) aparece dos veces, como "Límite (Viendo)" y como "Límite Simultáneo (Viendo)". Es el mismo campo. → 7.7.
 - O8 (prueba 7.5, visual): en Pendiente, el "+" del botón de agregar queda más abajo del centro. → 7.5b. **Cerrada en la 7.5b2a** (`fa49659`: ícono `plus` centrado; ver Decisiones de la 7.5b2). Verificada en el celular.
 - O9 (prueba 7.5, visual): en el formulario de Pendiente, el texto de las chips de franquicia ("Otros", "Marvel") queda más arriba del centro. → 7.5b1. **Cerrada en la 7.5b1** (las chips de franquicia se quitaron; las de etiquetas centran el texto vertical y horizontalmente, sin el relleno de fuente de Android). Verificada en el celular.
@@ -281,7 +282,7 @@ Lista viva. Cada observación se asigna a una subfase cuando se planifica; las d
   - filtro por tipo (Serie / Anime), con el tipo elegido desde el inicio;
   - filtro por franquicia o etiqueta (desde la 7.5b1, por etiqueta).
 
-  Con la búsqueda, `PendientePicker` tiene un campo de texto: en la 7.5b2 pasa a `HojaConTeclado` (regla de la 7.5b1: ningún `Modal` con campos). → 7.5b2. **En la 7.5b2b** (F5, F11–F14; ver Decisiones de la 7.5b2).
+  Con la búsqueda, `PendientePicker` tiene un campo de texto: en la 7.5b2 pasa a `HojaConTeclado` (regla de la 7.5b1: ningún `Modal` con campos). → 7.5b2. **Cerrada en la 7.5b2b** (`d1f0cb8`: F5, F11–F14; ver Decisiones de la 7.5b2). Verificada en el celular.
 - O11 (prueba 7.5). Franquicias / etiquetas por sección (Películas, Series, Anime, Lectura), creadas por el usuario.
 
   [OK] (2026-11-23)
@@ -335,7 +336,7 @@ Lista viva. Cada observación se asigna a una subfase cuando se planifica; las d
   - Dentro de una categoría, de video y de lectura, los títulos se ven **completos**: en la lista de series u obras, en el título del detalle y en las filas del Registro de capítulos o tomos.
   - El nombre de la categoría **no** cambia: sigue con elipsis, 2 líneas en la cabecera y en la lista de categorías.
 
-  → 7.5b2. **En la 7.5b2b** (F10):
+  → 7.5b2. **Cerrada en la 7.5b2b** (`d1f0cb8`, F10; verificada en el celular):
   - **Sin límite de líneas:**
     - las filas de series y obras (`SeriesDetailScreen`, `ReadingDetailScreen`);
     - el título del detalle (las dos grillas; en la de lectura, los botones quedan arriba, P5);
@@ -391,14 +392,15 @@ Cada subfase con su plan, su aprobación y su ciclo completo. Si surge algo nuev
    - 6a. 7.5b1: etiquetas (O11) con su migración (Supabase 7, local 8), la pantalla mínima y O9. **Cerrada** (`1d8d756`, correcciones `a0a4cfc` y `78d8755`, y el commit de este cierre; APK 1.4.4 / vc 18).
    - 6b. 7.5b2 (sin esquema), en dos subfases (F1), cada una con su APK:
      - 6b1. 7.5b2a: Pendiente compacto (O12) y O8. **Cerrada** (`fa49659` y el commit de este cierre; APK 1.4.5 / vc 19).
-     - 6b2. 7.5b2b: selector "De Pendiente" dinámico (O10, con `PendientePicker` en `HojaConTeclado`, F5) y O15 (F10). **En curso** (código y pruebas en la PC; app 1.4.6 / vc 20, sin APK todavía).
-7. 7.6 Punto de inicio (T0/C0), "Continuar" y "Volver a ver" desde En espera y Terminado (O3), deslizar para marcar con "Deshacer" (I6).
-8. 7.7 Lectura por capítulos, tomo opcional y K, con O13 (obra "completa") y el límite repetido del formulario de categorías de lectura.
-9. 7.7b Películas con ritmo (O14).
-10. 7.8 API, portadas y progreso con portada (I3).
-11. 7.9 Visualización del ritmo, "Hoy te toca" (I1) y fecha estimada de fin (I2).
-12. 7.10 Estadísticas de entretenimiento, rachas y mapa de calor (I4).
-13. 7.11 Recordatorio diario local (I5).
-14. Rediseño completo de las pantallas, después de la 7.11, cuando toda la lógica esté terminada (decisión del usuario, 2026-11-22; ver Dirección visual A).
+     - 6b2. 7.5b2b: selector "De Pendiente" dinámico (O10, con `PendientePicker` en `HojaConTeclado`, F5) y O15 (F10). **Cerrada** (`d1f0cb8` y el commit de este cierre; APK 1.4.6 / vc 20). Con ella queda cerrada la 7.5b2 completa (O8–O12 y O15).
+7. 7.5c Robustez del respaldo y de la limpieza (B3 + B4): sin esquema ni SQL, un APK. Intercalada antes de la 7.6 por decisión del usuario (2026-11-28); se planifica después del cierre de la 7.5b2b.
+8. 7.6 Punto de inicio (T0/C0), "Continuar" y "Volver a ver" desde En espera y Terminado (O3), deslizar para marcar con "Deshacer" (I6).
+9. 7.7 Lectura por capítulos, tomo opcional y K, con O13 (obra "completa") y el límite repetido del formulario de categorías de lectura.
+10. 7.7b Películas con ritmo (O14).
+11. 7.8 API, portadas y progreso con portada (I3).
+12. 7.9 Visualización del ritmo, "Hoy te toca" (I1) y fecha estimada de fin (I2).
+13. 7.10 Estadísticas de entretenimiento, rachas y mapa de calor (I4).
+14. 7.11 Recordatorio diario local (I5).
+15. Rediseño completo de las pantallas, después de la 7.11, cuando toda la lógica esté terminada (decisión del usuario, 2026-11-22; ver Dirección visual A).
 
-El orden tras la 7.5 (puntos 6–9) lo confirmó el usuario el 2026-11-23. Subfase de pulido (O7, B1, B2 y B3): sin lugar decidido en el orden; se planifica aparte.
+El orden tras la 7.5 (puntos 6 y 8–10) lo confirmó el usuario el 2026-11-23; la 7.5c (punto 7) se intercaló el 2026-11-28. Subfase de pulido (O7, B1 y B2; B3 y B4 pasaron a la 7.5c): sin lugar decidido en el orden; se planifica aparte.

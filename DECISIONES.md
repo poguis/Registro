@@ -233,7 +233,7 @@ Lista viva para la Fase 7: `claude/TRASPASO-FASE7.md`.
 - [OK] Las decisiones del rediseño de Pendiente + Series/Anime + Lectura (subfases 7.3–7.10) viven en `claude/DISENO-ENTRETENIMIENTO.md`, que es la **fuente única**: no se duplican aquí. Se actualiza al cerrar cada subfase.
 - El comportamiento actual que el rediseño corrige o conserva está en `docs/ENTRETENIMIENTO-ACTUAL.md` (7.2, `d55b5e1`), con el oráculo `scripts/probar-fase7-2.mjs`.
 
-## Interfaz (dirección visual, 2026-11-22, `c8eb200`, app 1.3.9 / vc 13; reglas de la 7.5b1, 2026-11-25; de la 7.5b2a, 2026-11-25, verificadas en producción con la 1.4.5 / vc 19 el 2026-11-28; de la 7.5b2b, 2026-11-28, en curso)
+## Interfaz (dirección visual, 2026-11-22, `c8eb200`, app 1.3.9 / vc 13; reglas de la 7.5b1, 2026-11-25; de la 7.5b2a, 2026-11-25, verificadas en producción con la 1.4.5 / vc 19 el 2026-11-28; de la 7.5b2b, 2026-11-28, `d1f0cb8`, verificadas en producción con la 1.4.6 / vc 20 el 2026-11-28)
 - [OK] **Tema A "Hueso y petróleo"**, claro y oscuro. `src/contexts/ThemeContext.js` es la única fuente de colores, fuentes y radios. Los tokens son `bg`, `surface`, `raised`, `ink`, `muted`, `line` (decorativo), `lineStrong` (bordes de campos, ≥ 3:1), `accent`/`onAccent`/`soft`, `aheadFg/Bg`, `behindFg/Bg`, `okFg/Bg`, `danger`/`onDanger`, `overlay`, `shadow`, `money.{ingreso, gasto, deuda}` y `tones.{verde, azul, morado, naranja, rojo, pizarra}`. Los valores están en `claude/DISENO-ENTRETENIMIENTO.md` (Dirección visual A).
   - Las pantallas no usan colores fijos (`#hex`, `rgb()` ni nombres de color): leen `theme.*` o una `makeStyles(t)`.
   - Contraste exigido: ≥ 4.5 de todo texto y ≥ 3 de `lineStrong` y del texto destructivo.
@@ -265,11 +265,16 @@ Lista viva para la Fase 7: `claude/TRASPASO-FASE7.md`.
   - **Dónde:** en las filas de series u obras, en el título del detalle (las dos grillas) y en las filas de los Registros de capítulos o tomos.
   - **Sin cambios:** el nombre de la categoría sigue con 2 líneas y elipsis, en las cabeceras del detalle y de los Registros y en la lista de categorías.
   - También se ve completo el título en las filas del selector «De Pendiente» (F14).
-  - Lo comprueba `probar-fase7-5b2b`, con controles negativos.
+  - En la grilla de lectura, los botones «Reiniciar» y «✕» quedan arriba con un título largo (`alignItems: 'flex-start'`, P5), como en la de video.
+  - Lo comprueba `probar-fase7-5b2b`, con controles negativos. Verificada en el celular (Registro Dev y producción).
 - [OK] **Selector «De Pendiente» dinámico** (7.5b2b, O10):
   - es una `HojaConTeclado` (ya no un `Modal`), con la búsqueda, la fila de tipo y una fila compacta Año / Etiquetas / Orden cuyos paneles se despliegan dentro de la misma hoja (F11);
   - un panel abierto se apila en `hojasAbiertas`: Atrás lo cierra antes que la hoja, sin un segundo listener;
-  - la lógica es pura (`link.ts`: `linkedKinds` y `preselectKind`; `backlogList.ts`: `pickerList` y sus ayudas; `tags.ts`: `liveTagsOfSections`). El orden sale de `sortItems`, y `sortCandidates` se retiró.
+  - la lógica es pura (`link.ts`: `linkedKinds` y `preselectKind`; `backlogList.ts`: `pickerList` y sus ayudas; `tags.ts`: `liveTagsOfSections`);
+  - **`sortCandidates` se retiró** de `link.ts`: el orden sale de `sortItems` (F13), con los mismos órdenes y desempates que Pendiente. Es un cambio de orden declarado (el título pasa de `localeCompare` «base» al completo, el año usa `start_year ?? year` y los dos sentidos), probado con resultados escritos a mano;
+  - el estado empieza limpio en cada apertura (F7), con el tipo preseleccionado por F5 (sin candidatos del ganador → «Todos»);
+  - los glifos propios del selector van en `ICONOS_SELECTOR` (`Icono.js`), aparte de `ICONOS`, que `probar-fase7-5b2a` compara completo;
+  - sin lecturas nuevas ni cambios de esquema. Verificado en el celular (Registro Dev y producción).
 - [OK] **Excepción del teclado: la búsqueda de Pendiente** (7.5b2a). Es el ÚNICO `TextInput` del módulo fuera de una `HojaConTeclado`: `src/components/BuscarPendiente.js`, con `nativeID="busquedaPendiente"`, dibujado una sola vez en la fila del título de la cabecera, antes del paginador.
   - **Motivo:** la app es solo vertical y el campo queda arriba; el teclado sale desde abajo y no pasa del 50–55 % de la ventana, así que no lo puede tapar.
   - Lo que puede quedar debajo es el final de la lista: la página suma el alto del teclado a su relleno inferior.
@@ -279,7 +284,7 @@ Lista viva para la Fase 7: `claude/TRASPASO-FASE7.md`.
   - **Fuera de `expo-font`:** su `.ttf` no se agrega a ese plugin, porque lo duplicaría.
   - **Un solo importador:** `src/components/Icono.js` (mapa semántico → glifo).
   - **Color:** siempre del tema; sin color no dibuja.
-  - Al generar cada APK se comprueba que traiga `assets/fonts/Lucide.ttf` (unos 815 KB). En la 1.4.5 (dev y release) está una sola vez, junto a las 4 Plus Jakarta Sans. El APK crece unos 429 KB, y en el celular los íconos se ven sin red desde el primer arranque.
+  - Al generar cada APK se comprueba que traiga `assets/fonts/Lucide.ttf` (unos 815 KB). En la 1.4.5 (dev y release) está una sola vez, junto a las 4 Plus Jakarta Sans. El APK crece unos 429 KB, y en el celular los íconos se ven sin red desde el primer arranque. En la 1.4.6 sigue igual (el release crece 6.716 bytes frente al 1.4.5).
   - Lo verifican `probar-tema` (sección 9) y `probar-fase7-5b2a`.
 - [OK] **Paginador de estados de Pendiente** (7.5b2a, F2/F3): deslizar la lista cambia de pestaña.
   - **Técnica:** React Native puro, una `FlatList` horizontal con `pagingEnabled` (`src/components/PaginadorEstados.js`), sincronizada con `onMomentumScrollEnd` y `scrollToIndex`.
@@ -299,7 +304,14 @@ Lista viva para la Fase 7: `claude/TRASPASO-FASE7.md`.
   - El orden por título dejó de ser el BINARY de SQLite. Son cambios declarados en el diseño (Decisiones de la 7.5b2).
 - Formularios fuera del módulo de entretenimiento con el mismo problema del teclado (Tarjetas, Servicios y Dinero sí; Deudas/Préstamos, Estadísticas y Trabajo probable): van a la subfase de pulido, junto con B2.
 - [OK] **Rediseño completo al final** (decisión del usuario, 2026-11-22): la dirección visual aplicó solo la base (tema A, tipografía, hojas y nombres largos). El rediseño completo de las pantallas se hace después de la 7.11, cuando toda la lógica esté terminada. "Hoy te toca" sigue en la 7.9.
-- Pendientes para una subfase de pulido: O7, B1, B2 y B3 (desactivar "Respaldar datos" mientras corre un respaldo; 7.5b2a) (`claude/DISENO-ENTRETENIMIENTO.md`, Observaciones).
+- Pendientes para una subfase de pulido: O7, B1 y B2 (`claude/DISENO-ENTRETENIMIENTO.md`, Observaciones).
+- **Pendientes de la 7.5c** (robustez del respaldo y de la limpieza; sin esquema ni SQL, un APK; intercalada antes de la 7.6 el 2026-11-28; sin planificar todavía):
+  - **B3** (7.5b2a): una guarda con `useRef` además del botón desactivado en "Respaldar datos", porque la guarda actual lee el estado de la última renderización y dos toques en el mismo cuadro pasan los dos. Ahora, además, la limpieza puede solaparse con un respaldo nuevo.
+  - **B4** (7.5b2b): la limpieza de `respaldos/` no tiene tiempo límite ni deja rastro si no termina; el 2026-11-28 ninguna terminó durante horas, sin riesgo para los datos (`claude/TRASPASO-FASE7.md`, §14). Los `.db` sueltos vienen de respaldos cuyo JSON falló (hipótesis fuerte, no demostrada: «database is locked» entre la lectura del JSON y el commit de la sync que dispara volver a la app, sin `busy_timeout`). Notas para el plan:
+    1. borrar sin abrir los sellos incompletos cambia una regla [OK] de la 6.7 y necesita la decisión del usuario;
+    2. el tiempo límite con `Promise.race` no cancela la llamada nativa: comprobar que una conexión colgada no bloquee la BD principal ni el siguiente respaldo;
+    3. `busy_timeout` sí; cambiar la BD a WAL no.
+  - **Regla práctica hasta la 7.5c:** al respaldar, quedarse en la app hasta ver «Respaldo listo».
 
 ## Datos existentes y cuentas
 - [OK] Los datos del celular se migran in-place en Fase 1, con respaldo previo verificado.
