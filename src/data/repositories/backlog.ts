@@ -115,8 +115,8 @@ export async function getBacklogCounts(userId: string, type: string, tagFilter: 
 }
 
 // Candidatos del selector "De Pendiente" de una categoría (video: serie y anime; lectura: lectura):
-// vivos, en Pendiente y sin serie viva vinculada (selectorCandidates). El orden lo elige la pantalla
-// (sortCandidates).
+// vivos, en Pendiente y sin serie viva vinculada (selectorCandidates). El orden y los filtros los
+// aplica el selector (src/entertainment/backlogList.ts, desde la 7.5b2b).
 export async function getBacklogCandidates(userId: string, categoryType: string): Promise<Row[]> {
     const types = compatibleBacklogTypes(categoryType);
     if (types.length === 0) return [];

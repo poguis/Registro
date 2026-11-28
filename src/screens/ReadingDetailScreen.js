@@ -18,7 +18,7 @@ import {
 } from '../entertainment/seriesDetail';
 import { watchedCount } from '../entertainment/queue';
 // Fase 7.5: vínculo con Pendiente (alta "De Pendiente" o "Nuevo título"; borrado en los dos lados).
-import { validateNewTitle, SUBTYPE_LABELS } from '../entertainment/link';
+import { validateNewTitle, SUBTYPE_LABELS, linkedKinds, compatibleBacklogTypes } from '../entertainment/link';
 import PendientePicker from '../components/PendientePicker';
 import HojaConTeclado, { ScrollDeHoja } from '../components/HojaConTeclado';
 
@@ -62,6 +62,7 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
     const [newStartYear, setNewStartYear] = useState('');
     const [pickerVisible, setPickerVisible] = useState(false);
     const [candidates, setCandidates] = useState([]);
+    const [pickerCtx, setPickerCtx] = useState(null); // 7.5b2b: { kinds, catalog } del selector
 
     const refreshCategory = async () => {
         const result = await db.getEntertainmentCategories(user.id);
@@ -97,6 +98,30 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
     }, [category]);
     // Recarga si la sync trae cambios del servidor (sin tocar formularios, filtros ni scroll).
     useSyncRefresh(() => Promise.all([refreshCategory(), fetchSeries()]));
+
+    // Fase 7.5b2b (F5, F12): al abrir el selector, los subtipos de los títulos vinculados a TODAS las
+    // obras vivas de la categoría (originalList, sin el filtro de la pestaña) y el catálogo de
+    // etiquetas, con lecturas que ya existen. El selector se muestra cuando están listos.
+    useEffect(() => {
+        if (!pickerVisible) { setPickerCtx(null); return undefined; }
+        let vigente = true;
+        (async () => {
+            const titulos = new Map();
+            let catalogo = [];
+            try {
+                for (const tipo of compatibleBacklogTypes(category.type)) {
+                    const r = await db.getBacklogItems(user.id, tipo, 'Total', 'created_at', 'DESC', null, 'Todos');
+                    if (r.success) for (const b of r.data) titulos.set(b.id, b);
+                }
+                const t = await db.getBacklogTags(user.id);
+                if (t.success) catalogo = t.data;
+            } catch (e) {
+                // sin preselección ni etiquetas: el selector se abre igual, en «Todos»
+            }
+            if (vigente) setPickerCtx({ kinds: linkedKinds(category.type, originalList, titulos), catalog: catalogo });
+        })();
+        return () => { vigente = false; };
+    }, [pickerVisible]);
 
     useEffect(() => {
         setCurrentCategory(category);
@@ -470,7 +495,8 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
             >
                 <View style={styles.cardHeader}>
                     <View style={styles.cardHeaderLeft}>
-                        <Text style={[styles.seriesName, { color: theme.ink }]} numberOfLines={2} ellipsizeMode="tail">{item.name}</Text>
+                        {/* O15 (7.5b2b): dentro de la categoría el título se ve completo. */}
+                        <Text style={[styles.seriesName, { color: theme.ink }]}>{item.name}</Text>
                         <View style={[styles.badge, badgeStyle]}>
                             <Text style={[styles.badgeText, { color: tone.fg }]} numberOfLines={1}>{item.status}</Text>
                         </View>
@@ -567,8 +593,11 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
 
             {/* Fase 7.5: selector "De Pendiente" */}
             <PendientePicker
-                visible={pickerVisible}
+                visible={pickerVisible && pickerCtx !== null}
                 candidates={candidates}
+                categoryType={category.type}
+                linkedKinds={pickerCtx ? pickerCtx.kinds : []}
+                catalog={pickerCtx ? pickerCtx.catalog : []}
                 titulo="Elegir de Pendiente"
                 onPick={handlePickCandidate}
                 onClose={() => setPickerVisible(false)}
@@ -661,7 +690,8 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
                 <View style={[styles.modalOverlay, { backgroundColor: theme.overlay }]}>
                     <View style={[styles.gridModalContent, { backgroundColor: theme.surface }]}>
                         <View style={styles.gridHeader}>
-                            <Text style={[styles.modalTitle, { color: theme.ink, flex: 1, minWidth: 0, marginRight: 10, marginBottom: 0 }]} numberOfLines={3} ellipsizeMode="tail">{activeSeries?.name}</Text>
+                            {/* O15 (7.5b2b): título del detalle completo. */}
+                            <Text style={[styles.modalTitle, { color: theme.ink, flex: 1, minWidth: 0, marginRight: 10, marginBottom: 0 }]}>{activeSeries?.name}</Text>
                             <TouchableOpacity onPress={handleRestart} style={[styles.restartBtn, { backgroundColor: theme.soft, flexShrink: 0, marginRight: 15 }]}>
                                 <Text style={{ color: theme.accent, fontFamily: FONT.bold }}>Reiniciar</Text>
                             </TouchableOpacity>
@@ -769,7 +799,8 @@ const styles = StyleSheet.create({
     modalButton: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: RADIUS.sm },
     modalButtonText: { fontFamily: FONT.bold },
     gridModalContent: { flex: 0.9, borderRadius: RADIUS.base, padding: 20 },
-    gridHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
+    // P5 (7.5b2b): con el título completo, "Reiniciar" y "✕" quedan arriba (como en la grilla de video).
+    gridHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 },
     restartBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: RADIUS.sm },
     seasonGridContainer: { marginBottom: 25 },
     seasonGridTitle: { fontSize: 16, fontFamily: FONT.bold, marginBottom: 15 },

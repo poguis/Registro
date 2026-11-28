@@ -25,8 +25,20 @@ export const ICONOS = {
     atras: 'arrow-left',
 };
 
+// Fase 7.5b2b: glifos del selector «De Pendiente» (P4). Mapa aparte para que el de Pendiente
+// (ICONOS, comprobado tal cual por probar-fase7-5b2a) no cambie.
+export const ICONOS_SELECTOR = {
+    todos: 'layers',
+    libro: 'book',
+    comic: 'book-image',
+    manga: 'book-open-text',
+    anio: 'calendar',
+    desplegar: 'chevron-down',
+    plegar: 'chevron-up',
+};
+
 export default function Icono({ nombre, tamano = 20, color, style }) {
-    const glifo = ICONOS[nombre];
+    const glifo = ICONOS[nombre] || ICONOS_SELECTOR[nombre];
     if (!glifo || !color) return null;
     return <Lucide name={glifo} size={tamano} color={color} style={style} accessible={false} importantForAccessibility="no" />;
 }

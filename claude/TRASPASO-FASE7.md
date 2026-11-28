@@ -450,3 +450,38 @@ Cerrado: el punto 7 (7.1, ver §5). Los demás siguen pendientes.
   - el selector "De Pendiente" dinámico (O10), con `PendientePicker` en `HojaConTeclado`, F5 y la lista reutilizando `backlogList.ts`;
   - los títulos completos dentro de una categoría (O15 / F10);
   - en su respaldo "antes", la comprobación del `.db` suelto de las 08:07:20 (hallazgo de arriba).
+
+## 14. Fase 7.5b2b — selector «De Pendiente» dinámico (O10) y títulos completos (O15) [EN CURSO]
+- **Plan aprobado el 2026-11-28** con sus ajustes:
+  - F5 sin candidatos → «Todos»;
+  - las series de F5 sin el filtro de la pestaña;
+  - los botones de la fila compacta con su valor activo;
+  - P1–P8 decididas.
+
+  Las decisiones F11–F14 están en `claude/DISENO-ENTRETENIMIENTO.md` (Decisiones de la 7.5b2).
+- **Sin esquema, SQL ni sync, y sin lecturas nuevas.** En `src/data/` solo cambió un comentario de `backlog.ts`.
+- **App:** 1.4.6 / vc 20 en `app.json`. **Sin APK todavía.**
+- **Qué cambia:**
+  - **`PendientePicker` sobre `HojaConTeclado`:**
+    - búsqueda;
+    - fila de tipo con íconos;
+    - paneles Año / Etiquetas / Orden en la misma hoja, y Atrás cierra el panel antes que la hoja;
+    - títulos completos.
+  - **F5**, con `linkedKinds` y `preselectKind` en `link.ts`.
+  - **El selector en `backlogList.ts`:** `pickerList` y sus ayudas.
+  - **La unión de etiquetas** con `liveTagsOfSections` en `tags.ts`.
+  - **Se retiró `sortCandidates`** (cambio de orden declarado).
+  - **O15** en los detalles, en las grillas (en la de lectura, los botones quedan arriba) y en los Registros.
+- **Pruebas en la PC:**
+  - `probar-fase7-5b2b` (nueva): 24 OK;
+  - `probar-fase7-5`: 61 OK (sus 2 tablas de orden pasan a `sortItems`, con el mismo resultado esperado);
+  - `probar-fase7-5b2a`: 33 OK (S5 pasa a "versión al menos 1.4.5 / 19");
+  - `probar-tema`: 58 OK (`PendientePicker` entra en las listas del teclado);
+  - el resto, en el informe de la etapa A.
+- **Siguiente:**
+  1. revisión del usuario;
+  2. commit;
+  3. `npm run build:dev`;
+  4. prueba en Registro Dev;
+  5. release e instalación con el protocolo, y en el respaldo "antes" la comprobación del `.db` suelto (§13);
+  6. cierre.

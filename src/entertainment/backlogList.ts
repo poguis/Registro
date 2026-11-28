@@ -135,6 +135,63 @@ export function filterItems<T extends Row>(items: T[], status: string, f: ListFi
     return out.filter((it) => matchesYear(it, f.year) && matchesSearch(it, f.search));
 }
 
+// ---------------------------------------------------------------------------------------------
+// Selector «De Pendiente» (Fase 7.5b2b: F5, F7, F11–F14). Los candidatos ya vienen filtrados por
+// selectorCandidates (link.ts: vivos, en Pendiente, compatibles y sin serie viva vinculada).
+
+// Opciones de tipo: video filtra por `type`; lectura, por `subtype` ("Sin subtipo" solo con Todos).
+export const PICKER_KINDS: Record<string, string[]> = {
+    video: ['Todos', 'series', 'anime'],
+    reading: ['Todos', 'book', 'comic', 'manga'],
+};
+
+export function filterByKind<T extends Row>(items: T[], categoryType: string, kind: string): T[] {
+    if (!kind || kind === 'Todos') return items;
+    const campo = categoryType === 'reading' ? 'subtype' : 'type';
+    return items.filter((it) => it[campo] === kind);
+}
+
+export type PickerState = { kind: string; search: string; year: YearFilter; tags: TagFilter; order: Order };
+
+// F7: el selector siempre empieza limpio, con el tipo preseleccionado por F5.
+export function estadoInicialSelector(kind: string = 'Todos'): PickerState {
+    return { kind: kind || 'Todos', search: '', year: null, tags: { keys: [], none: false }, order: { ...DEFAULT_ORDER } };
+}
+
+// F12: cambiar el tipo limpia las etiquetas elegidas (dependen del tipo). El año se mantiene (P2).
+export function cambiarTipoSelector(state: PickerState, kind: string): PickerState {
+    return { ...state, kind: kind || 'Todos', tags: { keys: [], none: false } };
+}
+
+// F12: secciones cuyas etiquetas se ofrecen. Video «Todos» = unión de Series y Anime (en ese orden).
+export function pickerTagSections(categoryType: string, kind: string): string[] {
+    if (categoryType === 'reading') return ['reading'];
+    if (kind === 'series' || kind === 'anime') return [kind];
+    return ['series', 'anime'];
+}
+
+// Lista del selector: tipo, etiquetas (E8, por clave), año (F6), búsqueda (F9) y orden (F13).
+export function pickerList<T extends Row>(candidates: T[], categoryType: string, state: PickerState): T[] {
+    const porTipo = filterByKind(candidates || [], categoryType, state.kind);
+    const filtrados = filterItems(porTipo, 'Total', { subtype: 'Todos', tags: state.tags, year: state.year, search: state.search });
+    return sortItems(filtrados, state.order);
+}
+
+export const PICKER_EMPTY_TEXT = EMPTY_TEXT_FILTERED;
+
+const ORDER_LABELS: Record<OrderField, string> = { created_at: 'Registro', year: 'Año', title: 'Título' };
+
+// Ajuste 3 de la aprobación: los botones de la fila compacta muestran su valor activo, también con
+// el panel cerrado.
+export function etiquetasFilaSelector(state: PickerState): { anio: string; etiquetas: string; orden: string } {
+    const anio = state.year === null || state.year === undefined ? 'Año' : state.year === 'none' ? 'Sin año' : String(state.year);
+    const t = state.tags || {};
+    const n = t.none ? 1 : (t.keys || []).length;
+    const etiquetas = n > 0 ? `Etiquetas ${n}` : 'Etiquetas';
+    const orden = `${ORDER_LABELS[state.order.field]} ${state.order.dir === 'asc' ? '↑' : '↓'}`;
+    return { anio, etiquetas, orden };
+}
+
 // Las 4 páginas ordenadas y sus contadores (P3: el largo de cada página).
 export function buildPages<T extends Row>(items: T[], f: ListFilters, order: Order = DEFAULT_ORDER):
     { pages: Record<StatusTab, T[]>; counts: Record<StatusTab, number> } {

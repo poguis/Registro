@@ -17,7 +17,7 @@ import {
 } from '../entertainment/seriesDetail';
 import { watchedCount } from '../entertainment/queue';
 // Fase 7.5: vínculo con Pendiente (alta "De Pendiente" o "Nuevo título"; borrado en los dos lados).
-import { validateNewTitle, SUBTYPE_LABELS } from '../entertainment/link';
+import { validateNewTitle, SUBTYPE_LABELS, linkedKinds, compatibleBacklogTypes } from '../entertainment/link';
 import PendientePicker from '../components/PendientePicker';
 import HojaConTeclado, { ScrollDeHoja } from '../components/HojaConTeclado';
 
@@ -62,6 +62,7 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
     const [newStartYear, setNewStartYear] = useState('');
     const [pickerVisible, setPickerVisible] = useState(false);
     const [candidates, setCandidates] = useState([]);
+    const [pickerCtx, setPickerCtx] = useState(null); // 7.5b2b: { kinds, catalog } del selector
 
     const refreshCategory = async () => {
         const result = await db.getEntertainmentCategories(user.id);
@@ -95,6 +96,30 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
     useEffect(() => {
         fetchSeries();
     }, [category]);
+
+    // Fase 7.5b2b (F5, F12): al abrir el selector, los tipos de los títulos vinculados a TODAS las
+    // series vivas de la categoría (originalList, sin el filtro de la pestaña) y el catálogo de
+    // etiquetas, con lecturas que ya existen. El selector se muestra cuando están listos.
+    useEffect(() => {
+        if (!pickerVisible) { setPickerCtx(null); return undefined; }
+        let vigente = true;
+        (async () => {
+            const titulos = new Map();
+            let catalogo = [];
+            try {
+                for (const tipo of compatibleBacklogTypes(category.type)) {
+                    const r = await db.getBacklogItems(user.id, tipo, 'Total', 'created_at', 'DESC', null, 'Todos');
+                    if (r.success) for (const b of r.data) titulos.set(b.id, b);
+                }
+                const t = await db.getBacklogTags(user.id);
+                if (t.success) catalogo = t.data;
+            } catch (e) {
+                // sin preselección ni etiquetas: el selector se abre igual, en «Todos»
+            }
+            if (vigente) setPickerCtx({ kinds: linkedKinds(category.type, originalList, titulos), catalog: catalogo });
+        })();
+        return () => { vigente = false; };
+    }, [pickerVisible]);
     // Recarga si la sync trae cambios del servidor (sin tocar formularios, filtros ni scroll).
     useSyncRefresh(() => Promise.all([refreshCategory(), fetchSeries()]));
 
@@ -502,7 +527,8 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
             >
                 <View style={styles.cardHeader}>
                     <View style={[styles.cardHeaderLeft, { marginRight: 10 }]}>
-                        <Text style={[styles.seriesName, { color: theme.ink, fontSize: 16, lineHeight: 22 }]} numberOfLines={2} ellipsizeMode="tail">{item.name}</Text>
+                        {/* O15 (7.5b2b): dentro de la categoría el título se ve completo. */}
+                        <Text style={[styles.seriesName, { color: theme.ink, fontSize: 16, lineHeight: 22 }]}>{item.name}</Text>
                         <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8, gap: 15 }}>
                             <View style={[styles.badge, badgeStyle, { marginTop: 0 }]}>
                                 <Text style={[styles.badgeText, { color: tone.fg }]} numberOfLines={1}>{item.status}</Text>
@@ -617,8 +643,11 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
 
             {/* Fase 7.5: selector "De Pendiente" */}
             <PendientePicker
-                visible={pickerVisible}
+                visible={pickerVisible && pickerCtx !== null}
                 candidates={candidates}
+                categoryType={category.type}
+                linkedKinds={pickerCtx ? pickerCtx.kinds : []}
+                catalog={pickerCtx ? pickerCtx.catalog : []}
                 titulo="Elegir de Pendiente"
                 onPick={handlePickCandidate}
                 onClose={() => setPickerVisible(false)}
@@ -712,7 +741,8 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
                     <View style={[styles.gridModalContent, { backgroundColor: theme.surface }]}>
                         <View style={[styles.gridHeader, { alignItems: 'flex-start' }]}>
                             <View style={{ flex: 1, minWidth: 0, paddingRight: 10 }}>
-                                <Text style={[styles.modalTitle, { color: theme.ink, marginBottom: 0, fontSize: 18, lineHeight: 24 }]} numberOfLines={3} ellipsizeMode="tail">{activeSeries?.name}</Text>
+                                {/* O15 (7.5b2b): título del detalle completo. */}
+                                <Text style={[styles.modalTitle, { color: theme.ink, marginBottom: 0, fontSize: 18, lineHeight: 24 }]}>{activeSeries?.name}</Text>
                             </View>
                             <View style={{ flexDirection: 'row', alignItems: 'center', paddingTop: 2, flexShrink: 0 }}>
                                 <TouchableOpacity onPress={handleRestart} style={[styles.restartBtn, { backgroundColor: theme.soft, marginRight: 15 }]}>

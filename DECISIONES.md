@@ -233,7 +233,7 @@ Lista viva para la Fase 7: `claude/TRASPASO-FASE7.md`.
 - [OK] Las decisiones del rediseño de Pendiente + Series/Anime + Lectura (subfases 7.3–7.10) viven en `claude/DISENO-ENTRETENIMIENTO.md`, que es la **fuente única**: no se duplican aquí. Se actualiza al cerrar cada subfase.
 - El comportamiento actual que el rediseño corrige o conserva está en `docs/ENTRETENIMIENTO-ACTUAL.md` (7.2, `d55b5e1`), con el oráculo `scripts/probar-fase7-2.mjs`.
 
-## Interfaz (dirección visual, 2026-11-22, `c8eb200`, app 1.3.9 / vc 13; reglas de la 7.5b1, 2026-11-25; de la 7.5b2a, 2026-11-25, verificadas en producción con la 1.4.5 / vc 19 el 2026-11-28)
+## Interfaz (dirección visual, 2026-11-22, `c8eb200`, app 1.3.9 / vc 13; reglas de la 7.5b1, 2026-11-25; de la 7.5b2a, 2026-11-25, verificadas en producción con la 1.4.5 / vc 19 el 2026-11-28; de la 7.5b2b, 2026-11-28, en curso)
 - [OK] **Tema A "Hueso y petróleo"**, claro y oscuro. `src/contexts/ThemeContext.js` es la única fuente de colores, fuentes y radios. Los tokens son `bg`, `surface`, `raised`, `ink`, `muted`, `line` (decorativo), `lineStrong` (bordes de campos, ≥ 3:1), `accent`/`onAccent`/`soft`, `aheadFg/Bg`, `behindFg/Bg`, `okFg/Bg`, `danger`/`onDanger`, `overlay`, `shadow`, `money.{ingreso, gasto, deuda}` y `tones.{verde, azul, morado, naranja, rojo, pizarra}`. Los valores están en `claude/DISENO-ENTRETENIMIENTO.md` (Dirección visual A).
   - Las pantallas no usan colores fijos (`#hex`, `rgb()` ni nombres de color): leen `theme.*` o una `makeStyles(t)`.
   - Contraste exigido: ≥ 4.5 de todo texto y ≥ 3 de `lineStrong` y del texto destructivo.
@@ -261,6 +261,15 @@ Lista viva para la Fase 7: `claude/TRASPASO-FASE7.md`.
   - **Atrás por la pila de hojas** (`src/hooks/hojasAbiertas.js`): `App.js` es el único listener de `hardwareBackPress` y primero cierra la hoja abierta, sin navegar.
   - Lo verifica `scripts/probar-tema.mjs` (sección 8) con controles negativos.
 - [OK] **Alto de las hojas con `alturaHoja`** (`src/components/alturaHoja.js`, función pura): con el teclado cerrado, el 85 % de la ventana; con el teclado abierto, el área libre; arriba deja `insets.top + 24` y abajo `insets.bottom` (más el teclado). Las tarjetas no llevan `maxHeight` en porcentaje ni altos fijos de lista: miden su contenido hasta ese máximo y después su lista hace scroll.
+- [OK] **Excepción de nombres largos dentro de las categorías** (7.5b2b, O15/F10): de video y de lectura, los títulos se ven completos, sin límite de líneas.
+  - **Dónde:** en las filas de series u obras, en el título del detalle (las dos grillas) y en las filas de los Registros de capítulos o tomos.
+  - **Sin cambios:** el nombre de la categoría sigue con 2 líneas y elipsis, en las cabeceras del detalle y de los Registros y en la lista de categorías.
+  - También se ve completo el título en las filas del selector «De Pendiente» (F14).
+  - Lo comprueba `probar-fase7-5b2b`, con controles negativos.
+- [OK] **Selector «De Pendiente» dinámico** (7.5b2b, O10):
+  - es una `HojaConTeclado` (ya no un `Modal`), con la búsqueda, la fila de tipo y una fila compacta Año / Etiquetas / Orden cuyos paneles se despliegan dentro de la misma hoja (F11);
+  - un panel abierto se apila en `hojasAbiertas`: Atrás lo cierra antes que la hoja, sin un segundo listener;
+  - la lógica es pura (`link.ts`: `linkedKinds` y `preselectKind`; `backlogList.ts`: `pickerList` y sus ayudas; `tags.ts`: `liveTagsOfSections`). El orden sale de `sortItems`, y `sortCandidates` se retiró.
 - [OK] **Excepción del teclado: la búsqueda de Pendiente** (7.5b2a). Es el ÚNICO `TextInput` del módulo fuera de una `HojaConTeclado`: `src/components/BuscarPendiente.js`, con `nativeID="busquedaPendiente"`, dibujado una sola vez en la fila del título de la cabecera, antes del paginador.
   - **Motivo:** la app es solo vertical y el campo queda arriba; el teclado sale desde abajo y no pasa del 50–55 % de la ventana, así que no lo puede tapar.
   - Lo que puede quedar debajo es el final de la lista: la página suma el alto del teclado a su relleno inferior.

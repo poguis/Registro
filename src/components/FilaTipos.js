@@ -15,11 +15,13 @@ export const TIPOS = [
     { id: 'reading', label: 'Lectura', icono: 'lectura' },
 ];
 
-export default function FilaTipos({ value, onChange, disabled = false, compacta = false }) {
+// Fase 7.5b2b: `opciones` opcional ([{ id, label, icono }]) para el selector «De Pendiente»
+// (Todos / Serie / Anime o Todos / Libro / Cómic / Manga). Sin ella, los 4 tipos de Pendiente.
+export default function FilaTipos({ value, onChange, disabled = false, compacta = false, opciones = TIPOS }) {
     const { theme } = useTheme();
     return (
         <View style={styles.fila} accessibilityRole="tablist">
-            {TIPOS.map((t) => {
+            {opciones.map((t) => {
                 const activo = value === t.id;
                 const apagado = disabled && !activo;
                 return (

@@ -81,33 +81,39 @@ export function selectorCandidates(items: Row[], categoryType: string): Row[] {
         !b.deleted_at && b.status === 'Pendiente' && isCompatible(b.type, categoryType) && !isLinked(b));
 }
 
-export type CandidateOrder = 'year' | 'created' | 'title';
+// Fase 7.5b2b: el orden del selector pasó a src/entertainment/backlogList.ts (sortItems, F13: los
+// mismos órdenes y desempates que Pendiente). sortCandidates se retiró (cambio declarado en el
+// diseño, Decisiones de la 7.5b2).
 
-// Orden del selector, con las mismas claves que el orden de Pendiente (backlog.ts: "Año" usa
-// start_year fuera de películas; "Fecha" usa created_at; "Título" usa title):
-//   - year: año de inicio ascendente, sin año al final;
-//   - created: registro del más nuevo al más viejo;
-//   - title: A–Z sin distinguir mayúsculas ni acentos.
-// Desempates fijos (título, registro, id) para que el orden sea siempre el mismo.
-const byTitle = (a: Row, b: Row) => String(a.title ?? '').localeCompare(String(b.title ?? ''), 'es', { sensitivity: 'base' });
-const byCreatedDesc = (a: Row, b: Row) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? ''));
-const byId = (a: Row, b: Row) => String(a.id ?? '').localeCompare(String(b.id ?? ''));
-const yearOf = (r: Row): number | null => (r.start_year === null || r.start_year === undefined || r.start_year === '' ? null : Number(r.start_year));
-
-export function sortCandidates(list: Row[], order: CandidateOrder): Row[] {
-    const out = [...(list || [])];
-    out.sort((a, b) => {
-        if (order === 'year') {
-            const ya = yearOf(a), yb = yearOf(b);
-            if (ya === null && yb !== null) return 1;
-            if (ya !== null && yb === null) return -1;
-            if (ya !== null && yb !== null && ya !== yb) return ya - yb;
-            return byTitle(a, b) || byCreatedDesc(a, b) || byId(a, b);
-        }
-        if (order === 'created') return byCreatedDesc(a, b) || byTitle(a, b) || byId(a, b);
-        return byTitle(a, b) || byCreatedDesc(a, b) || byId(a, b);
-    });
+// F5 (7.5b2b): tipos (video: 'series' | 'anime') o subtipos (lectura: 'book' | 'comic' | 'manga') de
+// los títulos vinculados a las series VIVAS de la categoría. `series` = TODAS las series vivas de la
+// categoría (sin el filtro de la pestaña); `titlesById` = títulos de Pendiente por id. Cuenta por
+// serie: con backlog_id, con su título vivo (linked_title_alive) y presente en titlesById. Un
+// título de lectura sin subtipo no cuenta (P1).
+export function linkedKinds(categoryType: string, series: Row[], titlesById: Map<string, Row>): string[] {
+    const out: string[] = [];
+    for (const s of series || []) {
+        if (!s || s.deleted_at || !s.backlog_id || !Number(s.linked_title_alive)) continue;
+        const t = titlesById.get(s.backlog_id);
+        if (!t || t.deleted_at) continue;
+        if (categoryType === 'video' && (t.type === 'series' || t.type === 'anime')) out.push(t.type);
+        else if (categoryType === 'reading' && t.type === 'reading' && (READING_SUBTYPES as readonly string[]).includes(t.subtype)) out.push(t.subtype);
+    }
     return out;
+}
+
+// F5: el tipo o subtipo más frecuente; empate o ninguno → 'Todos'. Ajuste de la aprobación: si el
+// ganador no tiene ningún candidato en el selector, también 'Todos'.
+export function preselectKind(categoryType: string, kinds: string[], candidates: Row[] = []): string {
+    const cuenta = new Map<string, number>();
+    for (const k of kinds || []) cuenta.set(k, (cuenta.get(k) || 0) + 1);
+    let mejor: string | null = null, max = 0, empate = false;
+    for (const [k, n] of cuenta) {
+        if (n > max) { mejor = k; max = n; empate = false; } else if (n === max) empate = true;
+    }
+    if (!mejor || empate) return 'Todos';
+    const campo = categoryType === 'reading' ? 'subtype' : 'type';
+    return (candidates || []).some((c) => c[campo] === mejor) ? mejor : 'Todos';
 }
 
 // Estados que se pueden poner A MANO en Pendiente (D6):

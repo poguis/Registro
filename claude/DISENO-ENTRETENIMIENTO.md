@@ -4,7 +4,7 @@ Estados: [OK] decidido por el usuario · [PROPUESTA] sugerido, se confirma en la
 
 Origen: respuestas del usuario del 2026-11-17 y resultados de la 7.2 (commit `d55b5e1`: `docs/ENTRETENIMIENTO-ACTUAL.md` y `scripts/probar-fase7-2.mjs`, 17 OK). R1–R14 y C1–C14 remiten a ese documento y a esa suite.
 
-**Estado: vigente.** 7.5b2a cerrada (2026-11-28, `fa49659`, app 1.4.5 / vc 19: Pendiente compacto, O12 y O8); sigue la 7.5b2b (selector "De Pendiente" dinámico O10 y títulos completos O15; F1, orden confirmado el 2026-11-23, ver Orden de trabajo). Se actualiza al cerrar cada subfase, y cualquier cambio de criterio se marca aquí.
+**Estado: vigente.** 7.5b2a cerrada (2026-11-28, `fa49659`, app 1.4.5 / vc 19: Pendiente compacto, O12 y O8); 7.5b2b en curso (selector "De Pendiente" dinámico O10 y títulos completos O15; app 1.4.6 / vc 20 sin APK; F1, orden confirmado el 2026-11-23, ver Orden de trabajo). Se actualiza al cerrar cada subfase, y cualquier cambio de criterio se marca aquí.
 
 ## Alcance y datos
 - [OK] Datos existentes de entretenimiento en producción (1 categoría de video, 1 serie, 1 temporada y 11 filas en `watch_history`): el usuario los borra desde la app (borrado lógico) y el rediseño no los migra. Sus tombstones quedan en el celular y en Poguis, igual que los de la 6.8. Las migraciones nuevas tienen que tolerar tombstones.
@@ -90,6 +90,10 @@ Origen: respuestas del usuario del 2026-11-17 y resultados de la 7.2 (commit `d5
 - [OK] **F5 → 7.5b2b.** El selector «De Pendiente» abre con el tipo (video: Serie / Anime) o el subtipo (lectura: Libro / Cómic / Manga) más frecuente entre las series u obras **vivas y vinculadas** de esa categoría.
   - Sin ninguna, o con empate, abre en «Todos».
   - Los títulos de lectura «Sin subtipo» solo aparecen con «Todos».
+  - **Precisiones de la 7.5b2b:**
+    - **Qué cuenta:** las series borradas, las heredadas sin vínculo y las de título no vivo no cuentan, ni un título de lectura sin subtipo (P1).
+    - **Lista de series:** se cuenta por serie, sobre **todas** las series vivas de la categoría, sin el filtro de la pestaña.
+    - **Sin candidatos → «Todos»** (ajuste de la aprobación): si el tipo o subtipo ganador no tiene ningún candidato en el selector, abre en «Todos».
 - [OK] **F6 (ajustada en la aprobación).** El año de un título depende de su tipo:
   - películas: `year` y, si es NULL, `start_year`;
   - series, anime y lectura: `start_year` y, si es NULL, `year`.
@@ -144,6 +148,32 @@ Origen: respuestas del usuario del 2026-11-17 y resultados de la 7.2 (commit `d5
   - la pantalla lee **una vez** todas las filas vivas de la sección, con la consulta que ya existía;
   - el módulo puro `src/entertainment/backlogList.ts` filtra, ordena y cuenta en memoria. Lo reutiliza el selector en la 7.5b2b;
   - `src/data/` no cambió.
+
+**Decisiones de la 7.5b2b** (2026-11-28; plan aprobado con sus ajustes; en curso):
+- [OK] **F11.** Los filtros van **dentro del selector**, sin una hoja encima de otra:
+  - arriba la búsqueda;
+  - después la fila de tipo con íconos (video: Todos / Serie / Anime; lectura: Todos / Libro / Cómic / Manga);
+  - después una fila compacta con Año, Etiquetas y Orden, que se despliegan **dentro de la misma hoja**, un panel a la vez.
+
+  Atrás cierra primero el panel abierto y después la hoja (pila de hojas, sin tocar `App.js`). Cada botón muestra su valor activo también con el panel cerrado: «Año» / «2010» / «Sin año», «Etiquetas» / «Etiquetas N», y el orden con su sentido («Registro ↓», «Título ↑»).
+- [OK] **F12.** Las etiquetas dependen del tipo elegido:
+  - Serie → las de Series; Anime → las de Anime;
+  - «Todos» en video → la unión por clave de Series y Anime, una chip por clave; con grafías distintas, el nombre lo pone Series (P6);
+  - Lectura → las de Lectura, cualquiera sea el subtipo.
+
+  La semántica es la de E8 (TODAS, o "Sin etiquetas"). Cambiar el tipo limpia las etiquetas elegidas.
+- [OK] **F13.** Los órdenes del selector son los de Pendiente (Registro, Año y Título, ascendente o descendente), con `sortItems` de `backlogList.ts` y sus desempates. Por defecto, Registro descendente.
+- [OK] **F14.** Las filas del selector muestran el **título completo**.
+- [OK] **Años del selector (P2):** salen de **todos los candidatos**, sin depender del tipo ni de las etiquetas elegidas. El año elegido se mantiene al cambiar de tipo, y "Sin año" aparece solo si existe.
+- [OK] **P8:** un tipo sin títulos se puede elegir y muestra "No hay títulos con estos filtros.". Sin ningún candidato, el selector no se abre: sale la hoja de antes, "Sin títulos en Pendiente".
+- [OK] **Glifos del selector (P4):** Todos `layers`, Libro `book`, Cómic `book-image`, Manga `book-open-text`, Año `calendar`, desplegar `chevron-down` / `chevron-up`. Si en el celular se confunden, se cambian en una corrección.
+- [OK] **Cambios de orden declarados en el selector** frente a `sortCandidates` (`ca79980`, retirado de `link.ts`), con resultados escritos a mano en `probar-fase7-5b2b`:
+  1. **Título:** pasa de `localeCompare('es')` "base" (sin mayúsculas ni acentos; empate → registro ↓ → id) a `localeCompare('es')` completo (empate → id). Con "abeja" y "Abeja", hoy queda primero el más nuevo; después, "abeja". Con "abaco" y "Ábaco", después queda primero "abaco".
+  2. **Año:** usa `start_year ?? year` (F6), cuando antes era solo `start_year`; también descendente, y sin año siempre al final.
+  3. **Registro:** también ascendente; los empates van por título y después por id.
+
+  Las pruebas de `probar-fase7-5` sobre el orden pasan a `sortItems`, con el mismo resultado esperado y el mismo conteo.
+- [OK] **Datos:** sin lecturas nuevas. F5 usa las series que la pantalla ya tiene (`getSeriesByCategory`) y los títulos de `getBacklogItems`; el catálogo sale de `getBacklogTags`. En `src/data/` solo cambió un comentario de `backlog.ts`.
 
 ## Estados de la serie
 - [OK] Nueva al crear; Mirando tras el primer capítulo visto; Pausado manual en cualquier momento; al reanudar, el ciclo se adapta.
@@ -251,7 +281,7 @@ Lista viva. Cada observación se asigna a una subfase cuando se planifica; las d
   - filtro por tipo (Serie / Anime), con el tipo elegido desde el inicio;
   - filtro por franquicia o etiqueta (desde la 7.5b1, por etiqueta).
 
-  Con la búsqueda, `PendientePicker` tiene un campo de texto: en la 7.5b2 pasa a `HojaConTeclado` (regla de la 7.5b1: ningún `Modal` con campos). → 7.5b2.
+  Con la búsqueda, `PendientePicker` tiene un campo de texto: en la 7.5b2 pasa a `HojaConTeclado` (regla de la 7.5b1: ningún `Modal` con campos). → 7.5b2. **En la 7.5b2b** (F5, F11–F14; ver Decisiones de la 7.5b2).
 - O11 (prueba 7.5). Franquicias / etiquetas por sección (Películas, Series, Anime, Lectura), creadas por el usuario.
 
   [OK] (2026-11-23)
@@ -305,7 +335,12 @@ Lista viva. Cada observación se asigna a una subfase cuando se planifica; las d
   - Dentro de una categoría, de video y de lectura, los títulos se ven **completos**: en la lista de series u obras, en el título del detalle y en las filas del Registro de capítulos o tomos.
   - El nombre de la categoría **no** cambia: sigue con elipsis, 2 líneas en la cabecera y en la lista de categorías.
 
-  → 7.5b2.
+  → 7.5b2. **En la 7.5b2b** (F10):
+  - **Sin límite de líneas:**
+    - las filas de series y obras (`SeriesDetailScreen`, `ReadingDetailScreen`);
+    - el título del detalle (las dos grillas; en la de lectura, los botones quedan arriba, P5);
+    - las filas de los dos Registros.
+  - **Siguen en 2 líneas:** las cabeceras con el nombre de la categoría (detalle y Registros) y la lista de categorías.
 
 ## Ideas nuevas [OK] (aceptadas por el usuario el 2026-11-18, todas con un diseño visual mejorado)
 - I1 "Hoy te toca" en el inicio: lo que toca ver y leer hoy en todas las categorías, para marcar con un toque. → 7.9.
@@ -356,7 +391,7 @@ Cada subfase con su plan, su aprobación y su ciclo completo. Si surge algo nuev
    - 6a. 7.5b1: etiquetas (O11) con su migración (Supabase 7, local 8), la pantalla mínima y O9. **Cerrada** (`1d8d756`, correcciones `a0a4cfc` y `78d8755`, y el commit de este cierre; APK 1.4.4 / vc 18).
    - 6b. 7.5b2 (sin esquema), en dos subfases (F1), cada una con su APK:
      - 6b1. 7.5b2a: Pendiente compacto (O12) y O8. **Cerrada** (`fa49659` y el commit de este cierre; APK 1.4.5 / vc 19).
-     - 6b2. 7.5b2b: selector "De Pendiente" dinámico (O10, con `PendientePicker` en `HojaConTeclado`, F5) y O15 (F10). **Siguiente.**
+     - 6b2. 7.5b2b: selector "De Pendiente" dinámico (O10, con `PendientePicker` en `HojaConTeclado`, F5) y O15 (F10). **En curso** (código y pruebas en la PC; app 1.4.6 / vc 20, sin APK todavía).
 7. 7.6 Punto de inicio (T0/C0), "Continuar" y "Volver a ver" desde En espera y Terminado (O3), deslizar para marcar con "Deshacer" (I6).
 8. 7.7 Lectura por capítulos, tomo opcional y K, con O13 (obra "completa") y el límite repetido del formulario de categorías de lectura.
 9. 7.7b Películas con ritmo (O14).

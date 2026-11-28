@@ -112,7 +112,8 @@ export default function ReadingRegistryScreen({ user, category, onBack }) {
                 isBacklog && { backgroundColor: theme.behindBg }
             ]}>
                 <View style={styles.cardContent}>
-                    <Text style={[styles.seriesName, { color: theme.ink }]} numberOfLines={2} ellipsizeMode="tail">{item.seriesName}</Text>
+                    {/* O15 (7.5b2b): el título completo. */}
+                    <Text style={[styles.seriesName, { color: theme.ink }]}>{item.seriesName}</Text>
                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                         <Text style={[styles.episodeInfo, { color: theme.muted, flexShrink: 1 }]} numberOfLines={1} ellipsizeMode="tail">Tomo {item.episode} (Parte {item.season})</Text>
                         {isBacklog && (

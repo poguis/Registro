@@ -626,7 +626,8 @@ seccion('5. Comprobaciones estáticas');
     tabla('S5: app.json y package.json', [
         { caso: 'plugin "@react-native-vector-icons/lucide" en app.json', esperado: true, obtenido: app.plugins.includes('@react-native-vector-icons/lucide') },
         { caso: 'Lucide.ttf fuera del plugin de expo-font (solo las 4 Plus Jakarta Sans)', esperado: [4, false], obtenido: [fuentesExpoFont.length, fuentesExpoFont.some((f) => /lucide|vector-icons/i.test(f))] },
-        { caso: 'versión 1.4.5 / versionCode 19', esperado: ['1.4.5', 19], obtenido: [app.version, app.android.versionCode] },
+        // Desde la 7.5b2b la versión sube: aquí basta que sea al menos la de esta subfase (1.4.5 / 19).
+        { caso: 'versión al menos 1.4.5 / versionCode 19', esperado: [true, true], obtenido: [app.version.split('.').map(Number).reduce((a, n) => a * 1000 + n, 0) >= 1004005, app.android.versionCode >= 19] },
         { caso: 'paquete fijado exacto 14.0.0 (sin ^ ni ~)', esperado: '14.0.0', obtenido: pkg.dependencies['@react-native-vector-icons/lucide'] },
     ]);
 

@@ -238,7 +238,8 @@ check('Atrás: un solo listener de hardwareBackPress (App.js) y lo primero de ha
 // pantalla: la hoja se dibuja en HojasHost, último hijo de la View raíz de App.js.
 const ARCHIVOS_TECLADO = ['src/screens/BacklogScreen.js', 'src/components/EtiquetasCampo.js', 'src/components/EtiquetasGestionHoja.js',
     'src/screens/SeriesAnimeScreen.js', 'src/screens/SeriesDetailScreen.js', 'src/screens/ReadingDetailScreen.js',
-    'src/components/FiltrosPendienteHoja.js', 'src/components/EtiquetasFiltro.js', 'src/components/BuscarPendiente.js'];
+    'src/components/FiltrosPendienteHoja.js', 'src/components/EtiquetasFiltro.js', 'src/components/BuscarPendiente.js',
+    'src/components/PendientePicker.js']; // 7.5b2b: el selector pasó a HojaConTeclado (tiene búsqueda)
 const CAMPOS = new Set(['TextInput', 'EtiquetasCampo']);
 // 7.5b2a: la ÚNICA excepción a "todo TextInput dentro de una HojaConTeclado". La app es solo
 // vertical y este campo queda en la franja de arriba de la pantalla (insets.top + ~56 dp); el

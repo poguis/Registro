@@ -126,11 +126,9 @@ export default function ChapterRegistryScreen({ user, category, onBack }) {
         return (
             <View style={[styles.card, { backgroundColor: theme.surface, shadowColor: theme.shadow, borderLeftColor: isB ? theme.behindFg : 'transparent', paddingVertical: 12 }, isB && { backgroundColor: theme.behindBg }]}>
                 <View style={styles.cardContent}>
-                    {/* Series Name - Top Row */}
+                    {/* Series Name - Top Row. O15 (7.5b2b): el título completo. */}
                     <Text
                         style={[styles.seriesName, { color: theme.ink, fontSize: 17, marginBottom: 4 }]}
-                        numberOfLines={2}
-                        ellipsizeMode="tail"
                     >
                         {item.seriesName}
                     </Text>

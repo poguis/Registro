@@ -64,6 +64,12 @@ const motorCola = await import('../src/entertainment/queue.ts');
 const motorDetalle = await import('../src/entertainment/seriesDetail.ts');
 const motorCategoria = await import('../src/entertainment/category.ts');
 const link = await import('../src/entertainment/link.ts');
+// 7.5b2b: el orden del selector pasó de link.sortCandidates (retirado) a backlogList.sortItems (F13).
+// Equivalencias: 'year' → Año ascendente; 'created' → Registro descendente; 'title' → Título
+// ascendente. Con estos datos el resultado es el mismo (cambios declarados en probar-fase7-5b2b).
+const { sortItems } = await import('../src/entertainment/backlogList.ts');
+const ORDEN_SELECTOR = { year: { field: 'year', dir: 'asc' }, created: { field: 'created_at', dir: 'desc' }, title: { field: 'title', dir: 'asc' } };
+const ordenSelector = (lista, clave) => sortItems(lista, ORDEN_SELECTOR[clave]);
 
 let fallas = 0, total = 0;
 const check = (nombre, ok, detalle = '') => {
@@ -221,12 +227,12 @@ seccion('1. Motor puro (src/entertainment/link.ts)');
         { id: 'h', title: 'Peli', type: 'movie', status: 'Pendiente', start_year: 2000, created_at: '2026-11-04T10:00:00.000Z' },
     ];
     const cand = link.selectorCandidates(L, 'video');
-    tabla('selectorCandidates y sortCandidates', [
+    tabla('selectorCandidates y orden del selector (sortItems desde la 7.5b2b)', [
         { caso: 'video: Pendiente, serie/anime, sin vínculo', esperado: ['a', 'b', 'c', 'd'], obtenido: cand.map((x) => x.id) },
         { caso: 'lectura', esperado: ['e'], obtenido: link.selectorCandidates(L, 'reading').map((x) => x.id) },
-        { caso: 'año ascendente, sin año al final, empate por título (sin acentos)', esperado: ['c', 'd', 'a', 'b'], obtenido: link.sortCandidates(cand, 'year').map((x) => x.id) },
-        { caso: 'registro: el más nuevo primero, empate por título', esperado: ['b', 'c', 'd', 'a'], obtenido: link.sortCandidates(cand, 'created').map((x) => x.id) },
-        { caso: 'nombre A–Z sin mayúsculas ni acentos', esperado: ['b', 'c', 'd', 'a'], obtenido: link.sortCandidates(cand, 'title').map((x) => x.id) },
+        { caso: 'año ascendente, sin año al final, empate por título', esperado: ['c', 'd', 'a', 'b'], obtenido: ordenSelector(cand, 'year').map((x) => x.id) },
+        { caso: 'registro: el más nuevo primero, empate por título', esperado: ['b', 'c', 'd', 'a'], obtenido: ordenSelector(cand, 'created').map((x) => x.id) },
+        { caso: 'título ascendente (localeCompare "es")', esperado: ['b', 'c', 'd', 'a'], obtenido: ordenSelector(cand, 'title').map((x) => x.id) },
     ]);
     tabla('acciones manuales (D6)', [
         { caso: 'película: los tres', esperado: ['Pendiente', 'Mirando', 'Terminado'], obtenido: link.allowedManualStatuses({ type: 'movie', status: 'Pendiente' }) },
@@ -473,9 +479,9 @@ seccion('5. Etiqueta y selector "De Pendiente" (filtro y los tres órdenes)');
     tabla('selector', [
         { caso: 'video: vivos, en Pendiente, serie/anime, sin serie vinculada', esperado: ['Serie 2010', 'anime sin año', 'Ábaco'].sort(), obtenido: nombres(video).sort() },
         { caso: 'lectura: solo lectura', esperado: ['Libro pendiente'], obtenido: nombres(lectura) },
-        { caso: 'orden Año (sin año al final)', esperado: ['Ábaco', 'Serie 2010', 'anime sin año'], obtenido: nombres(link.sortCandidates(video, 'year')) },
-        { caso: 'orden Registro (el más nuevo primero)', esperado: ['Ábaco', 'anime sin año', 'Serie 2010'], obtenido: nombres(link.sortCandidates(video, 'created')) },
-        { caso: 'orden Nombre', esperado: ['Ábaco', 'anime sin año', 'Serie 2010'], obtenido: nombres(link.sortCandidates(video, 'title')) },
+        { caso: 'orden Año (sin año al final)', esperado: ['Ábaco', 'Serie 2010', 'anime sin año'], obtenido: nombres(ordenSelector(video, 'year')) },
+        { caso: 'orden Registro (el más nuevo primero)', esperado: ['Ábaco', 'anime sin año', 'Serie 2010'], obtenido: nombres(ordenSelector(video, 'created')) },
+        { caso: 'orden Título', esperado: ['Ábaco', 'anime sin año', 'Serie 2010'], obtenido: nombres(ordenSelector(video, 'title')) },
     ]);
     const ligado = await E.titulo('series', 'Serie ligada');
     const suelto = await E.titulo('series', 'Serie 2010');

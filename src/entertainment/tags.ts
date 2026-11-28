@@ -107,6 +107,22 @@ export const tagKeysOf = (tags: unknown): string[] => parseTags(tags).map(tagKey
 export const liveTagsOf = (catalog: TagRow[], section: string): TagRow[] =>
     catalog.filter((r) => isLive(r) && r.section === section);
 
+// Fase 7.5b2b (F12): etiquetas vivas de varias secciones, una por clave. Con grafías distintas para
+// la misma clave, gana la primera sección de la lista (P6: Series antes que Anime).
+export function liveTagsOfSections(catalog: TagRow[], sections: string[]): TagRow[] {
+    const vistas = new Set<string>();
+    const out: TagRow[] = [];
+    for (const section of sections) {
+        for (const r of liveTagsOf(catalog, section)) {
+            const k = r.name_key || tagKey(r.name);
+            if (vistas.has(k)) continue;
+            vistas.add(k);
+            out.push(r);
+        }
+    }
+    return out;
+}
+
 // "De otras secciones" (E7): nombres vivos de otras secciones cuya clave no existe viva en la
 // actual (ni está en `exclude`). Uno por clave (el nombre menor código por código), para mostrar.
 export function suggestionsFromOtherSections(catalog: TagRow[], section: string, exclude: string[] = []): string[] {

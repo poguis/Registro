@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { View, TouchableOpacity, StyleSheet } from 'react-native';
 import { Text } from './AppText';
 import { useTheme, FONT, RADIUS } from '../contexts/ThemeContext';
-import { liveTagsOf, sortForDisplay, tagKey } from '../entertainment/tags';
+import { liveTagsOfSections, sortForDisplay, tagKey } from '../entertainment/tags';
 
 // Filtro por etiquetas de la sección (Fase 7.5b1, E8; desde la 7.5b2a es el bloque de chips de la
 // hoja "Filtros", antes era su propia hoja: P-f, "solo cambia de lugar"). Con varias elegidas se
@@ -10,9 +10,13 @@ import { liveTagsOf, sortForDisplay, tagKey } from '../entertainment/tags';
 // excluye las demás. Controlado: recibe { keys, none } y devuelve el nuevo con onChange; la hoja
 // "Filtros" lo aplica con su botón "Aplicar" y la pantalla lo limpia al cambiar de sección.
 
-export default function EtiquetasFiltro({ catalog, section, keys = [], none = false, onChange }) {
+// Fase 7.5b2b (F12): `secciones` opcional para ofrecer la unión por clave de varias secciones (el
+// selector «De Pendiente» con «Todos» en video); sin ella, solo `section` (Pendiente, sin cambios).
+export default function EtiquetasFiltro({ catalog, section, secciones = null, keys = [], none = false, onChange }) {
     const { theme } = useTheme();
-    const opciones = useMemo(() => sortForDisplay(liveTagsOf(catalog || [], section).map((r) => r.name)), [catalog, section]);
+    const lista = secciones || [section];
+    const clave = lista.join('|');
+    const opciones = useMemo(() => sortForDisplay(liveTagsOfSections(catalog || [], lista).map((r) => r.name)), [catalog, clave]);
 
     const alternar = (name) => {
         const k = tagKey(name);
