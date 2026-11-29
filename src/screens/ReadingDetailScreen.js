@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, TouchableOpacity, StyleSheet, FlatList, Modal, ScrollView } from 'react-native';
+import { View, TouchableOpacity, StyleSheet, FlatList, Modal, ScrollView, useWindowDimensions } from 'react-native';
 import { useSheet } from '../hooks/useSheet';
 import { Text, TextInput } from '../components/AppText';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { alturaHoja } from '../components/alturaHoja';
 import db from '../services/db';
 import { useSyncRefresh } from '../sync/useSyncRefresh';
 import { calculateBacklog, calculateBacklogV2, getLocalDateString, getAbsoluteEpisodeCount, getWatchedCountSinceStart } from '../services/backlogUtils';
@@ -34,6 +35,11 @@ import HojaConTeclado, { ScrollDeHoja } from '../components/HojaConTeclado';
 export default function ReadingDetailScreen({ user, category, onBack, onNavigateRegistry }) {
     const { theme } = useTheme();
     const { confirm, informar, avisar } = useSheet();
+    // Corrección 2 de la 7.6b (O18): el alto de la tarjeta de la grilla sale de la ventana y los
+    // insets desde el primer dibujo (alturaHoja), no del tamaño que el Modal cree tener al abrirse.
+    const { height: altoVentana } = useWindowDimensions();
+    const insets = useSafeAreaInsets();
+    const grilla = alturaHoja({ ventana: altoVentana, insets });
     // Fase 7.6b: la obra de la hoja «Volver a leer» (H19) y la guarda contra el doble toque de
     // «Reanudar» (ajuste 1: mientras el flujo está abierto, otro toque no hace nada).
     const [rewatchSeries, setRewatchSeries] = useState(null);
@@ -635,38 +641,42 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
                     setProgressModalVisible(true);
                 }}
             >
+                {/* Corrección 2 de la 7.6b (O19): la misma estructura que la tarjeta de video. Arriba,
+                    el título y solo ✏️ 🗑️; debajo, el badge con ⏸ ↑ ↓ (Viendo) o «Reanudar». */}
                 <View style={styles.cardHeader}>
-                    <View style={styles.cardHeaderLeft}>
+                    <View style={[styles.cardHeaderLeft, { marginRight: 10 }]}>
                         {/* O15 (7.5b2b): dentro de la categoría el título se ve completo. */}
-                        <Text style={[styles.seriesName, { color: theme.ink }]}>{item.name}</Text>
-                        <View style={[styles.badge, badgeStyle]}>
-                            <Text style={[styles.badgeText, { color: tone.fg }]} numberOfLines={1}>{item.status}</Text>
+                        <Text style={[styles.seriesName, { color: theme.ink, fontSize: 16, lineHeight: 22 }]}>{item.name}</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8, gap: 15 }}>
+                            <View style={[styles.badge, badgeStyle, { marginTop: 0 }]}>
+                                <Text style={[styles.badgeText, { color: tone.fg }]} numberOfLines={1}>{item.status}</Text>
+                            </View>
+                            {/* 7.6b (H5): «Reanudar» solo en las tarjetas de En espera y Terminado. */}
+                            {!isViendo && canResume(item) && (
+                                <TouchableOpacity
+                                    accessibilityRole="button"
+                                    onPress={() => handleResume(item)}
+                                    style={[styles.resumeBtn, { backgroundColor: theme.soft }]}
+                                >
+                                    <Text style={[styles.resumeBtnText, { color: theme.accent }]} numberOfLines={1}>Reanudar</Text>
+                                </TouchableOpacity>
+                            )}
+                            {isViendo && (
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 15, marginLeft: 5 }}>
+                                    <TouchableOpacity onPress={() => handleTogglePauseSeries(item)} hitSlop={{top: 10, bottom: 10, left: 10, right: 10}}>
+                                        <Text style={{ fontSize: 18 }}>{item.status === 'Pausado' ? '▶️' : '⏸️'}</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity onPress={() => moveUp(index)} hitSlop={{top: 10, bottom: 10, left: 10, right: 10}}>
+                                        <Text style={{ fontSize: 18, color: theme.accent, fontFamily: FONT.bold }}>↑</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity onPress={() => moveDown(index)} hitSlop={{top: 10, bottom: 10, left: 10, right: 10}}>
+                                        <Text style={{ fontSize: 18, color: theme.accent, fontFamily: FONT.bold }}>↓</Text>
+                                    </TouchableOpacity>
+                                </View>
+                            )}
                         </View>
-                        {/* 7.6b (H5): «Reanudar» solo en las tarjetas de En espera y Terminado. */}
-                        {!isViendo && canResume(item) && (
-                            <TouchableOpacity
-                                accessibilityRole="button"
-                                onPress={() => handleResume(item)}
-                                style={[styles.resumeBtn, { backgroundColor: theme.soft }]}
-                            >
-                                <Text style={[styles.resumeBtnText, { color: theme.accent }]} numberOfLines={1}>Reanudar</Text>
-                            </TouchableOpacity>
-                        )}
                     </View>
                     <View style={styles.actionButtons}>
-                        {isViendo && (
-                            <>
-                                <TouchableOpacity onPress={() => moveUp(index)} style={styles.iconButton}>
-                                    <Text style={{ fontSize: 20, color: theme.accent }}>↑</Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity onPress={() => moveDown(index)} style={styles.iconButton}>
-                                    <Text style={{ fontSize: 20, color: theme.accent }}>↓</Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity onPress={() => handleTogglePauseSeries(item)} style={styles.iconButton}>
-                                    <Text style={{ fontSize: 20 }}>{item.status === 'Pausado' ? '▶️' : '⏸️'}</Text>
-                                </TouchableOpacity>
-                            </>
-                        )}
                         <TouchableOpacity onPress={() => handleEdit(item)} style={styles.iconButton}>
                             <Text style={{ fontSize: 18 }}>✏️</Text>
                         </TouchableOpacity>
@@ -893,26 +903,38 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
                     </View>
             </HojaConTeclado>
 
-            {/* Progress Grid Modal */}
-            <Modal visible={progressModalVisible} animationType="fade" transparent={true}>
-                <View style={[styles.modalOverlay, { backgroundColor: theme.overlay }]}>
-                    <View style={[styles.gridModalContent, { backgroundColor: theme.surface }]}>
-                        <View style={styles.gridHeader}>
-                            {/* O15 (7.5b2b): título del detalle completo. */}
-                            <Text style={[styles.modalTitle, { color: theme.ink, flex: 1, minWidth: 0, marginRight: 10, marginBottom: 0 }]}>{activeSeries?.name}</Text>
-                            {/* 7.6b (H10): «Reiniciar» solo para las obras en Viendo; en En espera y
-                                Terminado lo reemplaza «Reanudar» (en la tarjeta). */}
-                            {!canResume(activeSeries) && (
-                                <TouchableOpacity onPress={handleRestart} style={[styles.restartBtn, { backgroundColor: theme.soft, flexShrink: 0, marginRight: 15 }]}>
-                                    <Text style={{ color: theme.accent, fontFamily: FONT.bold }}>Reiniciar</Text>
+            {/* Progress Grid Modal. Corrección 2 de la 7.6b (O18): ventana a pantalla completa, tarjeta
+                anclada arriba (insets.top + 24) con el alto de alturaHoja desde el primer dibujo, y
+                Atrás la cierra (onRequestClose). */}
+            <Modal visible={progressModalVisible} animationType="fade" transparent={true}
+                statusBarTranslucent={true}
+                navigationBarTranslucent={true}
+                onRequestClose={() => setProgressModalVisible(false)}
+            >
+                <View style={[styles.modalOverlay, { backgroundColor: theme.overlay, paddingTop: grilla.tope }]}>
+                    <View style={[styles.gridModalContent, { backgroundColor: theme.surface, height: grilla.maxAlto }]}>
+                        {/* Corrección 2 de la 7.6b (O19): la misma cabecera que la grilla de video. */}
+                        <View style={[styles.gridHeader, { alignItems: 'flex-start' }]}>
+                            <View style={{ flex: 1, minWidth: 0, paddingRight: 10 }}>
+                                {/* O15 (7.5b2b): título del detalle completo. */}
+                                <Text style={[styles.modalTitle, { color: theme.ink, marginBottom: 0, fontSize: 18, lineHeight: 24 }]}>{activeSeries?.name}</Text>
+                            </View>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', paddingTop: 2, flexShrink: 0 }}>
+                                {/* 7.6b (H10): «Reiniciar» solo para las obras en Viendo; en En espera y
+                                    Terminado lo reemplaza «Reanudar» (en la tarjeta). */}
+                                {!canResume(activeSeries) && (
+                                    <TouchableOpacity onPress={handleRestart} style={[styles.restartBtn, { backgroundColor: theme.soft, marginRight: 15 }]}>
+                                        <Text style={{ color: theme.accent, fontFamily: FONT.bold }}>Reiniciar</Text>
+                                    </TouchableOpacity>
+                                )}
+                                <TouchableOpacity onPress={() => setProgressModalVisible(false)} style={{ padding: 5 }}>
+                                    <Text style={{ fontSize: 20, color: theme.ink }}>✕</Text>
                                 </TouchableOpacity>
-                            )}
-                            <TouchableOpacity onPress={() => setProgressModalVisible(false)}>
-                                <Text style={{ fontSize: 20, color: theme.ink }}>✕</Text>
-                            </TouchableOpacity>
+                            </View>
                         </View>
 
                         <FlatList
+                            style={{ flex: 1 }}
                             data={activeSeries?.seasons || []}
                             keyExtractor={(s) => s.id.toString()}
                             renderItem={({ item: season }) => (
@@ -991,7 +1013,9 @@ const styles = StyleSheet.create({
     cardProgress: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     progressText: { fontFamily: FONT.bold },
     totalText: { fontSize: 12 },
-    modalOverlay: { flex: 1, justifyContent: 'center', padding: 20 },
+    // Corrección 2 de la 7.6b (O18): la grilla va anclada arriba; el paddingTop (insets.top + 24) y el
+    // alto de la tarjeta salen de alturaHoja en el render, nunca de un flex relativo.
+    modalOverlay: { flex: 1, paddingHorizontal: 20 },
     modalContent: { borderRadius: RADIUS.base, padding: 20, elevation: 5 },
     formCard: { flexShrink: 1 }, // 1.4.3: dentro de HojaConTeclado, encoge con el teclado abierto
     modalTitle: { fontSize: 20, fontFamily: FONT.bold, marginBottom: 20 },
@@ -1020,12 +1044,14 @@ const styles = StyleSheet.create({
     modalButtons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 20 },
     modalButton: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: RADIUS.sm },
     modalButtonText: { fontFamily: FONT.bold },
-    gridModalContent: { flex: 0.9, borderRadius: RADIUS.base, padding: 20 },
-    // P5 (7.5b2b): con el título completo, "Reiniciar" y "✕" quedan arriba (como en la grilla de video).
-    gridHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 },
+    gridModalContent: { borderRadius: RADIUS.base, padding: 20 },
+    // P5 (7.5b2b): con el título completo, "Reiniciar" y "✕" quedan arriba. Corrección 2 de la 7.6b
+    // (O19): el mismo estilo que video (la cabecera de la grilla fija alignItems: 'flex-start' en línea).
+    gridHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
     restartBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: RADIUS.sm },
-    // 7.6b: botón de texto «Reanudar» de las tarjetas de En espera y Terminado.
-    resumeBtn: { minHeight: 44, paddingHorizontal: 14, borderRadius: RADIUS.sm, justifyContent: 'center', alignSelf: 'flex-start', marginTop: 8, flexShrink: 0 },
+    // 7.6b: botón de texto «Reanudar» de las tarjetas de En espera y Terminado (O19: en la fila del
+    // badge, como en video).
+    resumeBtn: { minHeight: 44, paddingHorizontal: 14, borderRadius: RADIUS.sm, justifyContent: 'center', flexShrink: 0 },
     resumeBtnText: { fontFamily: FONT.bold, fontSize: 14 },
     seasonGridContainer: { marginBottom: 25 },
     seasonGridTitle: { fontSize: 16, fontFamily: FONT.bold, marginBottom: 15 },

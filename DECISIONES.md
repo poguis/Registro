@@ -338,6 +338,17 @@ Lista viva para la Fase 7: `claude/TRASPASO-FASE7.md`.
 - [OK] **Botón «Respaldar datos»** (7.5c, G6 = B3, P5; `db57e9f`, verificado en el celular): guarda con `useRef` (dos toques en el mismo cuadro no lanzan dos respaldos); desactivado desde el primer toque hasta el final, con «Generando respaldo… no salgas de la app» (2 líneas) y «Compartiendo respaldo…» durante las hojas de compartir. Igual en `DatabaseErrorScreen`. Las reglas de datos del respaldo están en Datos locales (Respaldos robustos).
 - [OK] **«Reanudar» en entretenimiento** (7.6b, H5, H17–H19 y ajuste 1): botón de texto en las tarjetas de En espera y Terminado (sin íconos nuevos), con guarda `useRef` contra el doble toque durante todo el flujo (hojas y escritura), como el botón de respaldo. «Volver a ver» abre una `HojaConTeclado` sin campos de texto (por la pila de Atrás) con el panel «Empieza en» desplegado; Atrás pliega primero el panel. El aviso de «Continuar» («Sigue en …») sale de la pantalla, nunca desde el Modal de la grilla: desde la grilla, solo `informar`. «Reiniciar» solo aparece en la grilla de las series en Viendo.
 - [OK] **Temporadas ya vistas en el formulario** (corrección O17 de la 7.6b, H22): con vistos, el campo de una temporada bloqueada es un `TextInput` con `editable={false}` (no recibe foco ni abre el teclado) y la marca «Vista» («Leída» en lectura) al final de la fila; la temporada del puntero muestra «mín. N»; la chip del capítulo 0 y la opción de la temporada 0 bloqueadas quedan deshabilitadas (`disabled` + `accessibilityState.disabled`), atenuadas con tokens (`muted`, sin opacidad). «− Temporada» sobre una temporada bloqueada no quita nada y explica por qué con `informar`. Los bloqueos salen de la serie guardada, sin estado nuevo; el motor valida lo mismo al guardar.
+- [OK] **La grilla de progreso** (corrección 2 de la 7.6b, O18; app 1.4.11 / vc 25): sigue siendo un `Modal` nativo, pero su tarjeta nunca toma el alto de un flex relativo ni de un porcentaje. El primer layout de un Modal de Android usa un tamaño estimado que, en el primer Modal de la sesión, no coincide con la ventana.
+  - La tarjeta va anclada arriba (`paddingTop = insets.top + 24`) con `height = alturaHoja({ ventana, insets }).maxAlto`, calculado desde el primer dibujo con `useWindowDimensions` + `useSafeAreaInsets`; la cabecera queda fija y la lista ocupa el resto (`flex: 1`).
+  - El Modal lleva `statusBarTranslucent`, `navigationBarTranslucent` y `onRequestClose`, que la cierra con Atrás (sin él, Atrás no hacía nada: la tecla va a la ventana del diálogo y no al listener de `App.js`).
+  - Dentro de la grilla se sigue usando `informar`, nunca `avisar`.
+  - La misma regla vale para cualquier Modal nuevo que quede (los formularios con campos van en `HojaConTeclado`).
+- [OK] **Tarjetas de series y obras** (corrección 2 de la 7.6b, O19): video y lectura usan la misma estructura y los mismos estilos.
+  - Arriba, el título completo (O15) y a la derecha solo ✏️ 🗑️.
+  - Debajo, la fila del badge con ⏸ ↑ ↓ (Viendo) o «Reanudar» (En espera / Terminado).
+  - Después, la descripción y el progreso.
+
+  La cabecera de la grilla también es la misma.
 
 ## Datos existentes y cuentas
 - [OK] Los datos del celular se migran in-place en Fase 1, con respaldo previo verificado.

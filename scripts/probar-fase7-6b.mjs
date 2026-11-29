@@ -24,10 +24,14 @@
 //  11. corrección O17 (H20–H23): con vistos no se editan las temporadas ya vistas — motor
 //      (structureLocks), validateSeriesForm con locks y su orden, la defensa con el handleSave real
 //      (video y lectura), estáticas, y los dos huecos de la 7.6b (P2: una entrada de outbox por fila
-//      al reabrir desde la grilla; D2 con «Volver a ver»); versión 1.4.10 / 24
+//      al reabrir desde la grilla; D2 con «Volver a ver»); versión al menos 1.4.10 / 24
+//  12. corrección 2 (visual): la grilla con el alto de alturaHoja desde el primer dibujo, anclada
+//      arriba, con onRequestClose (O18); la tarjeta y la cabecera de la grilla de lectura iguales a las
+//      de video (O19); sin cambios de lógica respecto de bee5aea; versión 1.4.11 / 25
 //
 // Uso: node scripts/probar-fase7-6b.mjs
 import { extraer, instanciar as instanciarPantalla } from './lib/extraer-pantalla.mjs'; // antes que test-hooks
+import { parse as parseBabel } from '@babel/parser'; // también antes que test-hooks (su hook de .json lo rompe)
 import './lib/test-hooks.mjs';
 import { rmSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -939,9 +943,135 @@ seccion('11. Corrección O17: no se editan temporadas ya vistas');
         tabla('hueco D2 con «Volver a ver»: el título vinculado pasa a Mirando en la misma transacción; la reconciliación escribe 0', filasD2);
     }
 
-    // 15. Versión exacta de la corrección.
+    // 15. Versión de la corrección O17: desde la corrección 2 (1.4.11 / 25), «al menos».
     const app = JSON.parse(leer('app.json')).expo;
-    check('versión 1.4.10 / versionCode 24', app.version === '1.4.10' && app.android.versionCode === 24, `${app.version} / ${app.android.versionCode}`);
+    const versionNum = app.version.split('.').map(Number).reduce((a, n) => a * 1000 + n, 0);
+    check('versión al menos 1.4.10 / versionCode 24', versionNum >= 1004010 && app.android.versionCode >= 24, `${app.version} / ${app.android.versionCode}`);
+}
+
+// =============================================================================================
+// Corrección 2 (visual) de la 7.6b: la grilla al abrirse por primera vez (O18) y la tarjeta de lectura
+// (O19). Estáticas con @babel/parser sobre las pantallas reales; referencia bee5aea (corrección O17).
+seccion('12. Corrección 2 (visual): la grilla (O18) y la tarjeta de lectura (O19)');
+{
+    const REF_O17 = 'bee5aea';
+    const { alturaHoja } = await import('../src/components/alturaHoja.js');
+    const src = { video: leer(PANT.video), reading: leer(PANT.reading) };
+    const ref = Object.fromEntries(['video', 'reading'].map((t) => [t, spawnSync('git', ['show', `${REF_O17}:${PANT[t]}`], { encoding: 'utf8' }).stdout || '']));
+    const ast = (code) => parseBabel(code, { sourceType: 'module', plugins: ['jsx'] });
+    // Recorrido simple del AST (sin @babel/traverse).
+    const recorrer = (nodo, visita) => {
+        if (!nodo || typeof nodo.type !== 'string') return;
+        visita(nodo);
+        for (const k of Object.keys(nodo)) {
+            if (k === 'loc' || k === 'start' || k === 'end' || k === 'leadingComments' || k === 'trailingComments' || k === 'innerComments') continue;
+            const v = nodo[k];
+            if (Array.isArray(v)) v.forEach((x) => recorrer(x, visita));
+            else if (v && typeof v.type === 'string') recorrer(v, visita);
+        }
+    };
+    const texto = (code, n) => code.slice(n.start, n.end);
+    // Código normalizado: sin comentarios JSX ni de línea y con los espacios colapsados.
+    const normal = (s) => s.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ' ').trim();
+    const nombreJsx = (n) => (n.openingElement && n.openingElement.name && n.openingElement.name.name) || '';
+    const attr = (n, nombre) => (n.openingElement.attributes || []).find((a) => a.type === 'JSXAttribute' && a.name && a.name.name === nombre) || null;
+    const attrTexto = (code, n, nombre) => { const a = attr(n, nombre); return a && a.value ? normal(texto(code, a.value)) : null; };
+    const elementos = (code, filtro) => { const out = []; recorrer(ast(code), (n) => { if (n.type === 'JSXElement' && filtro(n)) out.push(n); }); return out; };
+    const conEstilo = (code, clave) => (n) => { const s = attrTexto(code, n, 'style'); return !!s && s.includes(`styles.${clave}`); };
+    const estilosDe = (code, clave) => { const i = code.indexOf(`\n    ${clave}: {`); return i < 0 ? '' : code.slice(i, code.indexOf('},', i) + 2); };
+
+    // 1. La tarjeta de la grilla: alto de alturaHoja, anclada arriba, sin flex relativo ni porcentajes; la lista con flex 1.
+    const grillaOk = (code) => {
+        const hooks = /const \{ height: altoVentana \} = useWindowDimensions\(\);/.test(code) && /const insets = useSafeAreaInsets\(\);/.test(code)
+            && /const grilla = alturaHoja\(\{ ventana: altoVentana, insets \}\);/.test(code) && /import \{ alturaHoja \} from '\.\.\/components\/alturaHoja';/.test(code);
+        const [modal] = elementos(code, (n) => nombreJsx(n) === 'Modal' && attrTexto(code, n, 'visible') === '{progressModalVisible}');
+        if (!modal || !hooks) return false;
+        const [overlay] = elementos(texto(code, modal), conEstilo(texto(code, modal), 'modalOverlay'));
+        const mtxt = texto(code, modal);
+        const [tarjeta] = elementos(mtxt, conEstilo(mtxt, 'gridModalContent'));
+        const [lista] = elementos(mtxt, (n) => nombreJsx(n) === 'FlatList');
+        const sinFlex = (bloque) => bloque.length > 0 && !/\bflex\s*:/.test(bloque) && !/%/.test(bloque);
+        return !!overlay && !!tarjeta && !!lista
+            && attrTexto(mtxt, overlay, 'style').includes('paddingTop: grilla.tope')
+            && attrTexto(mtxt, tarjeta, 'style').includes('height: grilla.maxAlto') && !/\bflex\s*:/.test(attrTexto(mtxt, tarjeta, 'style'))
+            && attrTexto(mtxt, lista, 'style') === '{{ flex: 1 }}'
+            && sinFlex(estilosDe(code, 'gridModalContent')) && !/justifyContent|%/.test(estilosDe(code, 'modalOverlay'));
+    };
+    const negGrilla = src.video.replace('height: grilla.maxAlto', 'flex: 0.9');
+    check('la tarjeta de la grilla (video y lectura) toma su alto de alturaHoja (ventana + insets), anclada arriba con paddingTop = tope, sin flex relativo ni porcentajes; la lista ocupa el resto (flex 1); control negativo (flex: 0.9) detectado',
+        grillaOk(src.video) && grillaOk(src.reading) && !grillaOk(negGrilla) && !grillaOk(ref.video));
+
+    // 2. Atrás cierra la grilla y la ventana del Modal va a pantalla completa.
+    const modalOk = (code) => {
+        const [modal] = elementos(code, (n) => nombreJsx(n) === 'Modal' && attrTexto(code, n, 'visible') === '{progressModalVisible}');
+        return !!modal && attrTexto(code, modal, 'onRequestClose') === '{() => setProgressModalVisible(false)}'
+            && attrTexto(code, modal, 'statusBarTranslucent') === '{true}' && attrTexto(code, modal, 'navigationBarTranslucent') === '{true}';
+    };
+    check('el Modal de la grilla (video y lectura) tiene onRequestClose que la cierra (Atrás) y statusBarTranslucent / navigationBarTranslucent; control negativo (sin onRequestClose) detectado',
+        modalOk(src.video) && modalOk(src.reading) && !modalOk(src.video.replace('onRequestClose={() => setProgressModalVisible(false)}', '')) && !modalOk(ref.reading));
+
+    // 3. La regla de alto (alturaHoja) para la grilla: tope = insets.top + 24, nunca pasa de ventana − insets.bottom, 85 % cuando entra.
+    const caso = (ventana, top, bottom) => { const r = alturaHoja({ ventana, insets: { top, bottom } }); return { tope: r.tope, maxAlto: r.maxAlto, cabe: r.tope + r.maxAlto <= ventana - bottom }; };
+    tabla('alturaHoja para la grilla (dp)', [
+        { caso: 'ventana 800, insets 24 / 48: 85 % (680)', esperado: { tope: 48, maxAlto: 680, cabe: true }, obtenido: caso(800, 24, 48) },
+        { caso: 'ventana 640, insets 40 / 0: 85 % (544)', esperado: { tope: 64, maxAlto: 544, cabe: true }, obtenido: caso(640, 40, 0) },
+        { caso: 'ventana 600, insets 50 / 60: el área libre (466) gana al 85 % (510)', esperado: { tope: 74, maxAlto: 466, cabe: true }, obtenido: caso(600, 50, 60) },
+    ]);
+
+    // 4. La tarjeta de lectura tiene la misma cabecera que la de video (título, fila del badge y botones).
+    const cabeceraTarjeta = (code) => { const [n] = elementos(code, conEstilo(code, 'cardHeader')); return n ? normal(texto(code, n)) : ''; };
+    check(`la cabecera de la tarjeta de lectura es igual a la de video (mismo JSX sin comentarios); control negativo (la de ${REF_O17}) detectado`,
+        cabeceraTarjeta(src.video).length > 0 && cabeceraTarjeta(src.reading) === cabeceraTarjeta(src.video) && cabeceraTarjeta(ref.reading) !== cabeceraTarjeta(src.video)
+        && cabeceraTarjeta(ref.video) === cabeceraTarjeta(src.video));
+
+    // 5. En la tarjeta de lectura: arriba a la derecha solo ✏️ y 🗑️; ⏸ ↑ ↓ y «Reanudar» en la fila del badge; el título sin numberOfLines.
+    const tarjetaLecturaOk = (code) => {
+        const [acciones] = elementos(code, conEstilo(code, 'actionButtons'));
+        const [cab] = elementos(code, conEstilo(code, 'cardHeaderLeft'));
+        if (!acciones || !cab) return false;
+        const a = texto(code, acciones), c = texto(code, cab);
+        const onPress = (bloque) => elementos(bloque, (n) => nombreJsx(n) === 'TouchableOpacity').map((n) => attrTexto(bloque, n, 'onPress'));
+        const [titulo] = elementos(c, (n) => nombreJsx(n) === 'Text' && normal(texto(c, n)).includes('{item.name}'));
+        return igual(onPress(a), ['{() => handleEdit(item)}', '{() => handleDelete(item.id)}'])
+            && igual(onPress(c), ['{() => handleResume(item)}', '{() => handleTogglePauseSeries(item)}', '{() => moveUp(index)}', '{() => moveDown(index)}'])
+            && !!titulo && !attr(titulo, 'numberOfLines');
+    };
+    check('tarjeta de lectura: en actionButtons solo ✏️ y 🗑️; ⏸ ↑ ↓ y «Reanudar» en la fila del badge; el título sin numberOfLines (O15); control negativo (la de bee5aea) detectado',
+        tarjetaLecturaOk(src.reading) && tarjetaLecturaOk(src.video) && !tarjetaLecturaOk(ref.reading));
+
+    // 6. La cabecera de la grilla de lectura es la de video.
+    const cabeceraGrilla = (code) => { const [n] = elementos(code, conEstilo(code, 'gridHeader')); return n ? normal(texto(code, n)) : ''; };
+    check(`la cabecera de la grilla de lectura es igual a la de video (título completo, «Reiniciar» y ✕ arriba); control negativo (la de ${REF_O17}) detectado`,
+        cabeceraGrilla(src.video).length > 0 && cabeceraGrilla(src.reading) === cabeceraGrilla(src.video) && cabeceraGrilla(ref.reading) !== cabeceraGrilla(src.video)
+        && cabeceraGrilla(ref.video) === cabeceraGrilla(src.video) && estilosDe(src.reading, 'gridHeader') === estilosDe(src.video, 'gridHeader'));
+
+    // 7. Sin cambios de lógica: las funciones del componente idénticas a bee5aea (salvo renderSeriesItem
+    // de lectura) y nada cambiado en el motor, los datos, la sync, los servicios ni supabase/.
+    const funciones = (code) => {
+        const out = {};
+        const prog = ast(code);
+        const comp = prog.program.body.find((n) => n.type === 'ExportDefaultDeclaration');
+        for (const st of comp.declaration.body.body) {
+            if (st.type !== 'VariableDeclaration') continue;
+            for (const d of st.declarations) {
+                if (d.id.type === 'Identifier' && d.init && /FunctionExpression|ArrowFunctionExpression/.test(d.init.type)) out[d.id.name] = normal(texto(code, d.init));
+            }
+        }
+        return out;
+    };
+    const igualesSalvo = (t, excepto) => {
+        const a = funciones(src[t]), b = funciones(ref[t]);
+        const nombres = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((n) => !excepto.includes(n));
+        return nombres.length > 20 && nombres.every((n) => a[n] === b[n]);
+    };
+    const sinDif = spawnSync('git', ['diff', '--quiet', REF_O17, '--', 'src/entertainment', 'src/data', 'src/sync', 'src/services', 'supabase'], { encoding: 'utf8' }).status === 0;
+    check(`sin cambios de lógica: todas las funciones de las dos pantallas idénticas a ${REF_O17} (salvo renderSeriesItem de lectura) y nada cambiado en src/entertainment, src/data, src/sync, src/services ni supabase/; control negativo detectado`,
+        igualesSalvo('video', []) && igualesSalvo('reading', ['renderSeriesItem']) && sinDif
+        && !(() => { const a = funciones(src.reading.replace("informar('Aviso', 'Mínimo 1 parte.')", "informar('Aviso', 'x')")), b = funciones(ref.reading); return a.handleRemoveSeason === b.handleRemoveSeason; })());
+
+    // 8. Versión exacta de la corrección 2.
+    const app = JSON.parse(leer('app.json')).expo;
+    check('versión 1.4.11 / versionCode 25', app.version === '1.4.11' && app.android.versionCode === 25, `${app.version} / ${app.android.versionCode}`);
 }
 
 try { rmSync(WORK, { recursive: true, force: true }); } catch { /* conexiones abiertas en Windows */ }

@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, TouchableOpacity, StyleSheet, FlatList, Modal, ScrollView } from 'react-native';
+import { View, TouchableOpacity, StyleSheet, FlatList, Modal, ScrollView, useWindowDimensions } from 'react-native';
 import { useSheet } from '../hooks/useSheet';
 import { Text, TextInput } from '../components/AppText';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { alturaHoja } from '../components/alturaHoja';
 import db from '../services/db';
 import { useSyncRefresh } from '../sync/useSyncRefresh';
 import { calculateBacklog, calculateBacklogV2, getLocalDateString, getAbsoluteEpisodeCount, getWatchedCountSinceStart } from '../services/backlogUtils';
@@ -33,6 +34,11 @@ import HojaConTeclado, { ScrollDeHoja } from '../components/HojaConTeclado';
 export default function SeriesDetailScreen({ user, category, onBack, onNavigateRegistry }) {
     const { theme } = useTheme();
     const { confirm, informar, avisar } = useSheet();
+    // Corrección 2 de la 7.6b (O18): el alto de la tarjeta de la grilla sale de la ventana y los
+    // insets desde el primer dibujo (alturaHoja), no del tamaño que el Modal cree tener al abrirse.
+    const { height: altoVentana } = useWindowDimensions();
+    const insets = useSafeAreaInsets();
+    const grilla = alturaHoja({ ventana: altoVentana, insets });
     const [seriesList, setSeriesList] = useState([]);
     // Fase 7.6b: la serie de la hoja «Volver a ver» (H19) y la guarda contra el doble toque de
     // «Reanudar» (ajuste 1: mientras el flujo está abierto, otro toque no hace nada).
@@ -923,10 +929,16 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
                     </View>
             </HojaConTeclado>
 
-            {/* Progress Grid Modal */}
-            <Modal visible={progressModalVisible} animationType="fade" transparent={true}>
-                <View style={[styles.modalOverlay, { backgroundColor: theme.overlay }]}>
-                    <View style={[styles.gridModalContent, { backgroundColor: theme.surface }]}>
+            {/* Progress Grid Modal. Corrección 2 de la 7.6b (O18): ventana a pantalla completa, tarjeta
+                anclada arriba (insets.top + 24) con el alto de alturaHoja desde el primer dibujo, y
+                Atrás la cierra (onRequestClose). */}
+            <Modal visible={progressModalVisible} animationType="fade" transparent={true}
+                statusBarTranslucent={true}
+                navigationBarTranslucent={true}
+                onRequestClose={() => setProgressModalVisible(false)}
+            >
+                <View style={[styles.modalOverlay, { backgroundColor: theme.overlay, paddingTop: grilla.tope }]}>
+                    <View style={[styles.gridModalContent, { backgroundColor: theme.surface, height: grilla.maxAlto }]}>
                         <View style={[styles.gridHeader, { alignItems: 'flex-start' }]}>
                             <View style={{ flex: 1, minWidth: 0, paddingRight: 10 }}>
                                 {/* O15 (7.5b2b): título del detalle completo. */}
@@ -947,6 +959,7 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
                         </View>
 
                         <FlatList
+                            style={{ flex: 1 }}
                             data={activeSeries?.seasons || []}
                             keyExtractor={(s) => s.id.toString()}
                             renderItem={({ item: season }) => (
@@ -1025,7 +1038,9 @@ const styles = StyleSheet.create({
     cardProgress: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     progressText: { fontFamily: FONT.bold },
     totalText: { fontSize: 12 },
-    modalOverlay: { flex: 1, justifyContent: 'center', padding: 20 },
+    // Corrección 2 de la 7.6b (O18): la grilla va anclada arriba; el paddingTop (insets.top + 24) y el
+    // alto de la tarjeta salen de alturaHoja en el render, nunca de un flex relativo.
+    modalOverlay: { flex: 1, paddingHorizontal: 20 },
     modalContent: { borderRadius: RADIUS.base, padding: 20, elevation: 5 },
     formCard: { flexShrink: 1 }, // 1.4.3: dentro de HojaConTeclado, encoge con el teclado abierto
     modalTitle: { fontSize: 20, fontFamily: FONT.bold, marginBottom: 20 },
@@ -1054,7 +1069,7 @@ const styles = StyleSheet.create({
     modalButtons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 20 },
     modalButton: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: RADIUS.sm },
     modalButtonText: { fontFamily: FONT.bold },
-    gridModalContent: { flex: 0.9, borderRadius: RADIUS.base, padding: 20 },
+    gridModalContent: { borderRadius: RADIUS.base, padding: 20 },
     gridHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
     restartBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: RADIUS.sm },
     // 7.6b: botón de texto «Reanudar» de las tarjetas de En espera y Terminado.
