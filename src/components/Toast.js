@@ -6,7 +6,8 @@ import { useTheme, FONT, RADIUS } from '../contexts/ThemeContext';
 
 // Aviso breve (O6) para los mensajes informativos de éxito: hasta 2 líneas (título y mensaje,
 // cada uno en 1 línea), se anuncia a los lectores de pantalla y desaparece solo. Admite un botón
-// opcional (`accion`, p. ej. "Deshacer"), que en esta subfase no se usa (llega en la 7.6).
+// opcional (`accion`, p. ej. "Deshacer", Fase 7.6c): al tocarlo el aviso se cierra en el acto y
+// después corre la acción (un segundo toque ya no la encuentra); al menos 44 de alto.
 // Se dibuja en la raíz: quien lo muestra cierra antes su formulario modal (un Modal abierto lo
 // taparía).
 
@@ -41,7 +42,7 @@ export default function Toast({ aviso, onOcultar }) {
                     {aviso.mensaje ? <Text style={[styles.mensaje, { color: theme.muted }]} numberOfLines={1} ellipsizeMode="tail">{aviso.mensaje}</Text> : null}
                 </View>
                 {aviso.accion ? (
-                    <Pressable accessibilityRole="button" onPress={() => { aviso.accion.onPress(); onOcultar(aviso.id); }} style={styles.accion}>
+                    <Pressable accessibilityRole="button" onPress={() => { onOcultar(aviso.id); aviso.accion.onPress(); }} style={styles.accion}>
                         <Text style={[styles.accionTexto, { color: theme.accent }]} numberOfLines={1}>{aviso.accion.texto}</Text>
                     </Pressable>
                 ) : null}
@@ -59,6 +60,6 @@ const styles = StyleSheet.create({
     textos: { flex: 1, minWidth: 0 },
     titulo: { fontFamily: FONT.semibold, fontSize: 14 },
     mensaje: { fontFamily: FONT.regular, fontSize: 13, marginTop: 2 },
-    accion: { flexShrink: 0, marginLeft: 12, paddingVertical: 4, paddingHorizontal: 6 },
+    accion: { flexShrink: 0, marginLeft: 12, minHeight: 44, justifyContent: 'center', paddingVertical: 4, paddingHorizontal: 10 },
     accionTexto: { fontFamily: FONT.bold, fontSize: 14 },
 });

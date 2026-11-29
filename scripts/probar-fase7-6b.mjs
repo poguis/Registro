@@ -1064,14 +1064,17 @@ seccion('12. Corrección 2 (visual): la grilla (O18) y la tarjeta de lectura (O1
         const nombres = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((n) => !excepto.includes(n));
         return nombres.length > 20 && nombres.every((n) => a[n] === b[n]);
     };
-    const sinDif = spawnSync('git', ['diff', '--quiet', REF_O17, '--', 'src/entertainment', 'src/data', 'src/sync', 'src/services', 'supabase'], { encoding: 'utf8' }).status === 0;
+    // Desde la 7.6c (que sí cambia src/data, src/services y src/entertainment) se compara el commit de la
+    // corrección 2 (4331f6f) con bee5aea, no el árbol actual: la comprobación es sobre esa corrección.
+    const sinDif = spawnSync('git', ['diff', '--quiet', REF_O17, '4331f6f', '--', 'src/entertainment', 'src/data', 'src/sync', 'src/services', 'supabase'], { encoding: 'utf8' }).status === 0;
     check(`sin cambios de lógica: todas las funciones de las dos pantallas idénticas a ${REF_O17} (salvo renderSeriesItem de lectura) y nada cambiado en src/entertainment, src/data, src/sync, src/services ni supabase/; control negativo detectado`,
         igualesSalvo('video', []) && igualesSalvo('reading', ['renderSeriesItem']) && sinDif
         && !(() => { const a = funciones(src.reading.replace("informar('Aviso', 'Mínimo 1 parte.')", "informar('Aviso', 'x')")), b = funciones(ref.reading); return a.handleRemoveSeason === b.handleRemoveSeason; })());
 
-    // 8. Versión exacta de la corrección 2.
+    // 8. Versión de la corrección 2: desde la 7.6c (1.4.12 / 26), «al menos».
     const app = JSON.parse(leer('app.json')).expo;
-    check('versión 1.4.11 / versionCode 25', app.version === '1.4.11' && app.android.versionCode === 25, `${app.version} / ${app.android.versionCode}`);
+    const versionNum = app.version.split('.').map(Number).reduce((a, n) => a * 1000 + n, 0);
+    check('versión al menos 1.4.11 / versionCode 25', versionNum >= 1004011 && app.android.versionCode >= 25, `${app.version} / ${app.android.versionCode}`);
 }
 
 try { rmSync(WORK, { recursive: true, force: true }); } catch { /* conexiones abiertas en Windows */ }

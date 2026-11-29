@@ -91,6 +91,11 @@ Estados: [OK] decidido · [PROPUESTA] sugerido, el usuario puede cambiarlo · [P
   - En una serie con vistos (`watched_count > 0`, cualquier estado, video y lectura), con la serie GUARDADA: las temporadas anteriores a la del puntero no se cambian, no cambian su capítulo 0 y no se quitan; la del puntero solo se puede aumentar o bajar hasta el capítulo del puntero, con su capítulo 0 bloqueado; las posteriores y las nuevas, libres (O4). La T0 sigue la regla por su número y, con vistos, no se agrega ni se quita. Sin vistos, o sin filas de temporada, todo libre.
   - El motor (`src/entertainment/structureLocks.ts`) la valida al guardar en `validateSeriesForm`, antes de los demás códigos salvo el nombre (`temporadaVista`, `temporadaMinimo`); los de la 7.6a (`inicioBloqueado`, `punteroInexistente`) quedan como defensa. El repositorio y la sync no la aplican (como H4).
   - Límite aceptado (H21 + H16): en Nueva tras «Volver a ver», mover el inicio hacia atrás y guardar deja libres en la siguiente edición las temporadas anteriores al inicio viejo, aunque tengan historial de la vuelta anterior.
+- [OK] **Fase 7.6c — marcar desde el Registro y «Deshacer»** (decisiones H11–H15 y H24–H28 en `claude/DISENO-ENTRETENIMIENTO.md`; sin esquema; app 1.4.12 / vc 26):
+  - **Marcar en una transacción.** El ✓ y el deslizar marcan con `markEpisodesWatched`: la fila de historial y el puntero / estado / `last_watched_at` en UNA transacción, con el título vinculado reflejado (D2). Antes eran dos mutaciones (`addHistory` + `updateSeriesProgress`) y la del camino común no se esperaba.
+  - **Deshacer exacto (P1).** `markEpisodesWatched` devuelve una ficha (la fila creada y el estado de la serie antes y después). `undoMarkWatched` revalida (la serie como la dejó la marca y la fila creada como la más reciente viva de su capítulo, `undoCheck`) y, si cuadra, borra SOLO esa fila y restaura el puntero, el estado y `last_watched_at` exactos (este último ordena la cola). Si no cuadra, no escribe nada.
+  - **Una marca a la vez.** Ni dos marcas a la vez (`marcarConGuarda`, ajuste 2) ni dos deshacer a la vez (`deshacerMarca`, ajuste 1), con guardas `useRef`.
+  - **Lo que no cambia:** la ✕ de Vistos (H26) y la grilla del detalle.
 
 ## Sincronización
 - [OK] Cada escritura local se registra en la tabla `outbox` en la MISMA transacción.
@@ -349,6 +354,14 @@ Lista viva para la Fase 7: `claude/TRASPASO-FASE7.md`.
   - Después, la descripción y el progreso.
 
   La cabecera de la grilla también es la misma.
+- [OK] **Deslizar para marcar en el Registro** (7.6c, H11–H15 y H28): solo en las filas de Pendientes de los dos Registros, hacia la derecha, con fondo verde (`tones.verde`) y ✓ detrás; el botón ✓ se queda.
+  - **Excepción acotada (H15):** `src/components/FilaDeslizable.js` es el ÚNICO archivo que usa `PanResponder` (+ `Animated` de RN, driver nativo). gesture-handler, reanimated y pager-view siguen prohibidos en todo `src/`, también ahí (`probar-fase7-5b2a` S3 y `probar-fase7-6c`).
+  - **Reglas puras:** las del gesto (umbral ~35 % o rápido; captura solo horizontal) están en `src/components/filaDeslizableReglas.js`.
+  - **La lista:** mientras se desliza, `scrollEnabled={false}`.
+  - Sin vibración (H27).
+- [OK] **El aviso con acción** (7.6c, H24, H25 y ajuste 1): `avisar({ titulo, mensaje, accion: { texto, onPress }, duracion })` muestra un aviso a la vez (el nuevo reemplaza al anterior) y devuelve su id; `cerrarAviso(id)` (en `useSheet`) cierra solo ese, y el Registro lo usa al desmontarse para que el «Deshacer» deje de valer al salir.
+  - El botón de acción mide al menos 44 de alto y cierra el aviso ANTES de correr la acción.
+  - Los avisos sin acción del resto de la app no cambian.
 
 ## Datos existentes y cuentas
 - [OK] Los datos del celular se migran in-place en Fase 1, con respaldo previo verificado.

@@ -321,6 +321,9 @@ const RETIRADAS = [
     ['detalle: handleRestart', 'el aviso muestra los vistos del historial (decisión 4)'],
     ['detalle: handleTogglePauseSeries', 'reanudar en la vuelta en curso conservando su lugar (E3, opción B)'],
     ['atraso: calculateHeaderBacklog / calculateGlobalBacklog', 'el total sale del historial (R1)'],
+    // Fase 7.6c: el Registro marca con markEpisodesWatched (UNA transacción) en vez de addHistory +
+    // updateSeriesProgress; la cubre probar-fase7-6c, con la equivalencia de DATOS contra 4331f6f.
+    ['registro: onMarkWatched', '7.6c: camino transaccional y ficha de «Deshacer» (cubierta por probar-fase7-6c, equivalencia de datos con 4331f6f)'],
 ];
 
 const FAMILIAS = [
@@ -342,18 +345,7 @@ const FAMILIAS = [
             return { igual: true, n: 1 + (v === 'video' ? caso.watchlist.length : 0) };
         },
     },
-    {
-        id: 'registro: onMarkWatched (sin temporadas de 0 capítulos ni huecos)', async correr(casoOriginal) {
-            const caso = sinVacias(casoOriginal);
-            const v = caso.variante;
-            const items = motorCola.buildQueue(conConteoViejo(clonar(caso.watchlist)));
-            let item;
-            if (caso.marcar.modo === 'fantasma' || items.length === 0) item = { uniqueId: 'fx', seriesId: 'sx', seriesName: 'X', season: 1, episode: 1, status: 'pending' };
-            else if (caso.marcar.modo === 'primero') { const idsS = [...new Set(items.map((i) => i.seriesId))]; const sid = idsS[caso.marcar.indice % idsS.length]; item = items.find((i) => i.seriesId === sid); }
-            else item = items[caso.marcar.indice % items.length];
-            return comparar(P[v].registro, 'onMarkWatched', caso, { rawSeries: caso.watchlist, items }, [item]);
-        },
-    },
+    // 'registro: onMarkWatched' retirada en la 7.6c (ver RETIRADAS): marca con el camino transaccional.
     {
         id: 'detalle: fetchSeries', async correr(caso) {
             return comparar(P[caso.variante].detalle, 'fetchSeries', caso, { category: caso.categoria }, []);
@@ -409,7 +401,7 @@ async function reducir(familia, caso) {
 // 2 y 3. Equivalencia sobre entradas generadas
 // =============================================================================================
 section(`2-3. Equivalencia con ${REF} sobre ${CASOS} entradas generadas por variante (semilla ${SEMILLA})`);
-for (const [id, motivo] of RETIRADAS) console.log(`     retirada (cambio a propósito de la 7.4a, cubierta por probar-fase7-4a): ${id} — ${motivo}`);
+for (const [id, motivo] of RETIRADAS) console.log(`     retirada (${/^7\.6c/.test(motivo) ? 'cambio a propósito' : 'cambio a propósito de la 7.4a, cubierta por probar-fase7-4a'}): ${id} — ${motivo}`);
 for (const familia of FAMILIAS) {
     let ejecuciones = 0, casosOk = 0, diferencia = null;
     cobertura = { escrituras: 0, alertas: 0, lanza: 0 };

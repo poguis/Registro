@@ -1,7 +1,8 @@
 import { getConnection, type Row } from '../db/connection';
 import { insertRow, updateRow, reviveRow, softDelete, softDeleteWhere, ownerOf } from './rows';
-import { addHistoryRows, removeLatestHistoryRows, type HistoryKind } from './history';
+import { addHistoryRows, removeLatestHistoryRows, latestHistoryRowId, removeHistoryRowById, type HistoryKind } from './history';
 import { titleStatusFor, isCompatible, checkSubtype, type NewTitle } from '../../entertainment/link';
+import { snapshotOf, undoCheck, type MarkUndo } from '../../entertainment/undo';
 
 // Series (video y lectura) y sus temporadas.
 
@@ -318,19 +319,50 @@ export async function updateSeriesProgress(
 // 7.6b (P2): con `placement`, la grilla reabrió una serie cerrada: va al final de la vuelta en curso
 // (interleave_offset calculado por la pantalla con resumePlacement y sort_order = MAX + 1), en la
 // misma escritura de la serie.
+// 7.6c (H13, P1): devuelve la ficha de «Deshacer» (las filas creadas y el estado de la serie antes y
+// después, leídos en la misma transacción); la grilla la ignora y el Registro la usa.
+const SNAPSHOT_SQL = 'SELECT current_season, current_episode, status, last_watched_at FROM series WHERE id = ? AND deleted_at IS NULL';
 export async function markEpisodesWatched(
     seriesId: string, kind: HistoryKind, episodes: { season: number; episode: number }[], timestamp: number,
     progress: { season: number; episode: number; status: string; placement?: { interleaveOffset: number } | null }
-): Promise<void> {
-    await addHistoryRows(kind, seriesId, episodes, timestamp);
+): Promise<MarkUndo> {
+    const antes = await db().getFirstAsync<Row>(SNAPSHOT_SQL, [seriesId]);
+    if (!antes) throw new Error('Serie no encontrada');
+    const historyIds = await addHistoryRows(kind, seriesId, episodes, timestamp);
     if (progress.placement) {
         const row = await db().getFirstAsync<Row>('SELECT category_id FROM series WHERE id = ? AND deleted_at IS NULL', [seriesId]);
         if (!row) throw new Error('Serie no encontrada');
         const order = await nextSortOrder(row.category_id);
         await updateSeriesProgress(seriesId, progress.season, progress.episode, progress.status, order, timestamp, undefined, progress.placement.interleaveOffset);
-        return;
+    } else {
+        await updateSeriesProgress(seriesId, progress.season, progress.episode, progress.status, null, timestamp);
     }
-    await updateSeriesProgress(seriesId, progress.season, progress.episode, progress.status, null, timestamp);
+    const despues = await db().getFirstAsync<Row>(SNAPSHOT_SQL, [seriesId]);
+    return { historyIds, episode: { ...episodes[0] }, before: snapshotOf(antes), after: snapshotOf(despues || {}) };
+}
+
+// «Deshacer» la última marca del Registro (Fase 7.6c, H13, P1), en la transacción del llamador (la
+// fachada lo envuelve en UNA mutate). Revalida con undoCheck (la serie sigue como la dejó la marca y
+// la fila creada es la más reciente viva de su capítulo); si no cuadra, lanza sin escribir nada. Si
+// cuadra, borra lógicamente SOLO la fila creada (las de vueltas anteriores quedan) y restaura el
+// puntero, el estado y last_watched_at exactos en una sola escritura (el título vinculado se
+// recalcula en updateSeriesRow, D2).
+export class UndoStaleError extends Error {
+    motivo: string;
+    constructor(motivo: string) { super(`No se pudo deshacer: ${motivo}`); this.motivo = motivo; }
+}
+export async function undoMarkWatched(seriesId: string, kind: HistoryKind, undo: MarkUndo): Promise<void> {
+    const serie = await db().getFirstAsync<Row>(SNAPSHOT_SQL, [seriesId]);
+    const latestId = undo && undo.episode ? await latestHistoryRowId(kind, seriesId, undo.episode) : null;
+    const check = undoCheck({ undo, serie, latestId });
+    if (check !== 'ok') throw new UndoStaleError(check);
+    await removeHistoryRowById(kind, undo.historyIds[0]);
+    await updateSeriesRow(seriesId, {
+        current_season: undo.before.current_season,
+        current_episode: undo.before.current_episode,
+        status: undo.before.status,
+        last_watched_at: undo.before.last_watched_at,
+    });
 }
 
 // Grilla, hacia atrás: borra lógicamente la fila más reciente de cada capítulo y fija el

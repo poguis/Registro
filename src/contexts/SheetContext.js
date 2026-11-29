@@ -11,6 +11,9 @@ import Toast from '../components/Toast';
 //       - sin ella (p. ej. una hoja de solo "OK") → la clave de su última acción (la misma que OK).
 //     Las hojas se muestran de a una, en cola.
 //   avisar({ titulo, mensaje }): aviso breve (hasta 2 líneas) que desaparece solo.
+//     Fase 7.6c: admite `accion` ({ texto, onPress }, p. ej. «Deshacer») y `duracion` (ms); se
+//     muestra uno a la vez (el nuevo reemplaza al anterior) y devuelve su id, para cerrarlo con
+//     cerrarAviso(id) (p. ej. al salir de la pantalla que lo mostró). cerrarAviso solo cierra ESE aviso.
 
 export const SheetContext = createContext(null);
 
@@ -42,14 +45,16 @@ export function SheetProvider({ children }) {
     }, [cerrar]);
 
     const avisar = useCallback(({ titulo, mensaje, accion, duracion } = {}) => {
-        setAviso({ id: ++siguienteId, titulo, mensaje, accion, duracion });
+        const id = ++siguienteId;
+        setAviso({ id, titulo, mensaje, accion, duracion });
+        return id;
     }, []);
 
     const ocultarAviso = useCallback((id) => {
         setAviso((a) => (a && a.id === id ? null : a));
     }, []);
 
-    const value = useMemo(() => ({ confirm, avisar }), [confirm, avisar]);
+    const value = useMemo(() => ({ confirm, avisar, cerrarAviso: ocultarAviso }), [confirm, avisar, ocultarAviso]);
 
     return (
         <SheetContext.Provider value={value}>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, TouchableOpacity, StyleSheet, FlatList, ActivityIndicator } from 'react-native';
 import { useSheet } from '../hooks/useSheet';
 import { Text } from '../components/AppText';
@@ -11,10 +11,18 @@ import { calculateBacklog, calculateBacklogV2, getLocalDateString, isDatePaused,
 // Fase 7.4a: los vistos salen del historial; la cabecera relee el total de la categoría de la BD.
 import { buildQueue, decideMarkWatched, statusAfterUnmark, watchedCount } from '../entertainment/queue';
 import { canUnmarkFromRegistry } from '../entertainment/seriesDetail';
+// Fase 7.6c (I6): deslizar para marcar, con «Deshacer».
+import FilaDeslizable from '../components/FilaDeslizable';
 
 export default function ChapterRegistryScreen({ user, category, onBack }) {
     const { theme } = useTheme();
-    const { confirm, informar } = useSheet();
+    const { confirm, informar, avisar, cerrarAviso } = useSheet();
+    // Fase 7.6c: una marca a la vez (ajuste 2), un deshacer a la vez (ajuste 1), el aviso vigente (H25)
+    // y la lista quieta mientras se desliza una fila (H28).
+    const marcando = useRef(false);
+    const deshaciendo = useRef(false);
+    const avisoRef = useRef(null);
+    const [deslizando, setDeslizando] = useState(false);
     const [loading, setLoading] = useState(true);
     const [items, setItems] = useState([]);
     const [tab, setTab] = useState('pending');
@@ -28,6 +36,8 @@ export default function ChapterRegistryScreen({ user, category, onBack }) {
     }, [tab]);
     // Recarga si la sync trae cambios del servidor (sin tocar formularios, filtros ni scroll).
     useSyncRefresh(() => loadData({ silent: true }));
+    // Fase 7.6c (H25): al salir del Registro el «Deshacer» deja de valer (cambiar de pestaña no lo cierra).
+    useEffect(() => () => { if (avisoRef.current) cerrarAviso(avisoRef.current); }, []);
 
     // silent: recarga sin indicador de carga (no desmonta la lista ni pierde el scroll).
     const loadData = async ({ silent = false } = {}) => {
@@ -85,16 +95,21 @@ export default function ChapterRegistryScreen({ user, category, onBack }) {
         }
     };
 
+    // Fase 7.6c (H13): marca en UNA transacción (markEpisodesWatched: la fila de historial, el puntero y
+    // el estado; el título vinculado se refleja ahí) y devuelve la ficha de «Deshacer», o null si no
+    // marcó (orden incorrecto, «Cancelar» en la hoja del último capítulo o error). La guarda contra
+    // marcas concurrentes y el aviso con «Deshacer» van en marcarConGuarda.
     const onMarkWatched = async (item) => {
         const decision = decideMarkWatched(item, items, rawSeries);
-        if (decision.kind === 'noSeries') return;
-        if (decision.kind === 'outOfOrder') { informar('Orden incorrecto', `Mira primero T${decision.first.season}-E${decision.first.episode}`); return; }
+        if (decision.kind === 'noSeries') return null;
+        if (decision.kind === 'outOfOrder') { informar('Orden incorrecto', `Mira primero T${decision.first.season}-E${decision.first.episode}`); return null; }
         const { next, isFinal } = decision;
 
         const performUpdate = async (newStatus = 'Mirando') => {
-            await db.addHistory(item.seriesId, item.season, item.episode);
-            const res = await db.updateSeriesProgress(item.seriesId, next.season, next.episode, newStatus);
-            if (res.success) loadData();
+            const res = await db.markEpisodesWatched(item.seriesId, 'video', [{ season: item.season, episode: item.episode }], { season: next.season, episode: next.episode, status: newStatus });
+            if (!res.success) { informar('Error', 'No se pudo marcar'); return null; }
+            await loadData();
+            return res.undo || null;
         };
 
         if (isFinal) {
@@ -107,9 +122,54 @@ export default function ChapterRegistryScreen({ user, category, onBack }) {
                     { clave: 'cancelar', texto: 'Cancelar', variante: 'cancelar' },
                 ],
             });
-            if (clave === 'espera') await performUpdate('En espera');
-            else if (clave === 'terminado') await performUpdate('Terminado');
-        } else performUpdate('Mirando');
+            if (clave === 'espera') return performUpdate('En espera');
+            if (clave === 'terminado') return performUpdate('Terminado');
+            return null;
+        }
+        return performUpdate('Mirando');
+    };
+
+    // Fase 7.6c (ajuste 2): una marca a la vez, por ✓ o deslizando. Mientras una marca está en curso
+    // (escritura y recarga, también con la hoja del último capítulo abierta), toda marca nueva se
+    // ignora sin aviso: un doble toque no escribe dos filas del mismo capítulo ni da un «Orden
+    // incorrecto» falso con datos viejos. Si marcó, el aviso H24 con «Deshacer» (~6 s; uno nuevo
+    // reemplaza al anterior, H25). Devuelve si marcó (la fila deslizada vuelve a su lugar si no).
+    const marcarConGuarda = async (item) => {
+        if (marcando.current) return false;
+        marcando.current = true;
+        try {
+            const undo = await onMarkWatched(item);
+            if (!undo) return false;
+            avisoRef.current = avisar({
+                titulo: `Visto T${item.season} · C${item.episode}`,
+                mensaje: item.seriesName,
+                accion: { texto: 'Deshacer', onPress: () => deshacerMarca(item.seriesId, undo) },
+                duracion: 6000,
+            });
+            return true;
+        } finally {
+            marcando.current = false;
+        }
+    };
+
+    // Fase 7.6c (H13, ajuste 1): deshace la última marca (el aviso ya se cerró al tocar «Deshacer»).
+    // La guarda ignora una segunda llamada mientras la primera está en curso, así que nunca sale «No se
+    // pudo deshacer» después de un deshacer exitoso. Si algo cambió desde la marca (otra pantalla o la
+    // sync), no se escribe nada y se avisa.
+    const deshacerMarca = async (seriesId, undo) => {
+        if (deshaciendo.current) return false;
+        deshaciendo.current = true;
+        try {
+            const res = await db.undoMarkWatched(seriesId, 'video', undo);
+            if (!res.success) {
+                informar('No se pudo deshacer', 'El capítulo cambió en otra pantalla o con la sincronización. Revisa la lista.');
+                return false;
+            }
+            await loadData();
+            return true;
+        } finally {
+            deshaciendo.current = false;
+        }
     };
 
     const onUnmarkWatched = async (item) => {
@@ -130,7 +190,7 @@ export default function ChapterRegistryScreen({ user, category, onBack }) {
     const renderItem = ({ item, index }) => {
         const isW = item.status === 'watched';
         const isB = !isW && headerBacklog && index < headerBacklog.items;
-        return (
+        const tarjeta = (
             <View style={[styles.card, { backgroundColor: theme.surface, shadowColor: theme.shadow, borderLeftColor: isB ? theme.behindFg : 'transparent', paddingVertical: 12 }, isB && { backgroundColor: theme.behindBg }]}>
                 <View style={styles.cardContent}>
                     {/* Series Name - Top Row. O15 (7.5b2b): el título completo. */}
@@ -164,7 +224,7 @@ export default function ChapterRegistryScreen({ user, category, onBack }) {
                     {!isW ? (
                         <TouchableOpacity
                             style={[styles.checkButton, { backgroundColor: isB ? theme.surface : theme.raised }]}
-                            onPress={() => onMarkWatched(item)}
+                            onPress={() => marcarConGuarda(item)}
                         >
                             <Text style={[styles.checkText, { color: isB ? theme.behindFg : theme.tones.verde.fg }]}>✓</Text>
                         </TouchableOpacity>
@@ -180,6 +240,18 @@ export default function ChapterRegistryScreen({ user, category, onBack }) {
                     )}
                 </View>
             </View >
+        );
+        // Fase 7.6c (H12, H26): solo las filas de Pendientes se deslizan; la ✕ de Vistos no cambia.
+        if (isW) return tarjeta;
+        return (
+            <FilaDeslizable
+                margenAbajo={10}
+                onCompletar={() => marcarConGuarda(item)}
+                onInicio={() => setDeslizando(true)}
+                onFin={() => setDeslizando(false)}
+            >
+                {tarjeta}
+            </FilaDeslizable>
         );
     };
 
@@ -211,7 +283,7 @@ export default function ChapterRegistryScreen({ user, category, onBack }) {
                 </TouchableOpacity>
             </View>
             {loading ? <ActivityIndicator size="large" color={theme.accent} style={{ marginTop: 50 }} /> : (
-                <FlatList data={items} renderItem={renderItem} keyExtractor={it => it.uniqueId} contentContainerStyle={{ padding: 15 }} ListEmptyComponent={
+                <FlatList data={items} renderItem={renderItem} keyExtractor={it => it.uniqueId} scrollEnabled={!deslizando} contentContainerStyle={{ padding: 15 }} ListEmptyComponent={
                     <View style={styles.emptyContainer}>
                         <Text style={[styles.emptyText, { color: theme.muted }]}>{tab === 'pending' ? 'No hay pendientes.' : 'No has visto nada.'}</Text>
                     </View>

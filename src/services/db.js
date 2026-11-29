@@ -574,13 +574,27 @@ class DatabaseService {
 
     // Fase 7.4a — grilla: marca vistos (filas de historial + puntero/estado) en UNA transacción.
     // type = tipo de la categoría ('video' → watch_history, 'reading' → reading_history).
+    // Fase 7.6c: devuelve también `undo`, la ficha de «Deshacer» del Registro (la grilla la ignora).
     async markEpisodesWatched(seriesId, type, episodes, progress, timestamp = Date.now()) {
         if (!this.db) await this.init();
         try {
-            await mutate(() => series.markEpisodesWatched(seriesId, type === 'reading' ? 'read' : 'watch', episodes, timestamp, progress));
-            return ok();
+            const undo = await mutate(() => series.markEpisodesWatched(seriesId, type === 'reading' ? 'read' : 'watch', episodes, timestamp, progress));
+            return ok({ undo });
         } catch (error) {
             return failed('Error marking episodes:', error);
+        }
+    }
+
+    // Fase 7.6c — «Deshacer» la última marca del Registro: revalida y restaura en UNA transacción
+    // (borra solo la fila creada y deja puntero, estado y last_watched_at como antes). Si algo cambió
+    // desde la marca, no escribe nada y devuelve success: false.
+    async undoMarkWatched(seriesId, type, undo) {
+        if (!this.db) await this.init();
+        try {
+            await mutate(() => series.undoMarkWatched(seriesId, type === 'reading' ? 'read' : 'watch', undo));
+            return ok();
+        } catch (error) {
+            return failed('Error undoing mark:', error);
         }
     }
 
@@ -945,7 +959,7 @@ export const QUEUED_MUTATIONS = [
     'addService', 'updateService', 'deleteService', 'toggleServiceStatus',
     'addEntertainmentCategory', 'pauseCategory', 'resumeCategory', 'updateEntertainmentCategory', 'deleteEntertainmentCategory',
     'addSeriesWithSeasons', 'updateSeriesWithSeasons', 'updateSeriesSortOrder', 'updateSeriesProgress', 'restartSeries', 'deleteSeries',
-    'markEpisodesWatched', 'unmarkEpisodes', 'resumeSeries',
+    'markEpisodesWatched', 'unmarkEpisodes', 'resumeSeries', 'undoMarkWatched',
     'addHistory', 'removeHistory', 'addReadingHistory', 'removeReadingHistory',
     'addBacklogItem', 'updateBacklogStatus', 'updateBacklogItem', 'deleteBacklogItem',
     'createBacklogTag', 'renameBacklogTag', 'deleteBacklogTag',

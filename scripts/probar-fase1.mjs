@@ -249,6 +249,17 @@ await opFails('resumeSeries', () => svc.resumeSeries(ser.id, { mode: 'continue',
 await op('resumeSeries (Continuar: Mirando, puntero y sort_order = MAX + 1)', () => svc.resumeSeries(ser.id, { mode: 'continue', pointer: { season: 1, episode: 10 }, interleaveOffset: 0 }));
 check('resumeSeries: Mirando en T1E10 y sort_order = el mayor de la categoría',
     (() => { const r = firstOf('SELECT status, current_episode e, sort_order o, category_id c FROM series WHERE id = ?', ser.id); const m = firstOf('SELECT MAX(sort_order) m FROM series WHERE category_id = ? AND deleted_at IS NULL', r.c).m; return r.status === 'Mirando' && r.e === 10 && r.o === m; })());
+// Fase 7.6c — «Deshacer» la marca del Registro: borra solo la fila creada y restaura puntero, estado
+// y last_watched_at exactos, en UNA transacción.
+const antesMarca = { ...firstOf('SELECT current_episode e, status, last_watched_at w FROM series WHERE id = ?', ser.id) };
+const T_REG = T_GRID + 5000;
+const marcaReg = (await quiet(() => svc.markEpisodesWatched(ser.id, 'video', [{ season: 1, episode: 10 }], { season: 1, episode: 11, status: 'Mirando' }, T_REG))).result;
+await opFails('undoMarkWatched', () => svc.undoMarkWatched(ser.id, 'video', marcaReg.undo));
+await op('undoMarkWatched (borra la fila creada y restaura el estado exacto)', () => svc.undoMarkWatched(ser.id, 'video', marcaReg.undo));
+check('undoMarkWatched: la fila creada queda borrada y puntero, estado y last_watched_at vuelven a los de antes',
+    marcaReg.success && marcaReg.undo.historyIds.length === 1
+    && firstOf('SELECT deleted_at FROM watch_history WHERE id = ?', marcaReg.undo.historyIds[0]).deleted_at !== null
+    && (() => { const r = firstOf('SELECT current_episode e, status, last_watched_at w FROM series WHERE id = ?', ser.id); return r.e === antesMarca.e && r.status === antesMarca.status && r.w === antesMarca.w; })());
 await op('addSeriesWithSeasons', () => svc.addSeriesWithSeasons({ category_id: cat.id, name: 'Nueva', description: null, status: 'Nueva', current_season: 1, current_episode: 1, total_seasons: 2 }, [{ season_number: 1, episode_count: 4 }, { season_number: 2, episode_count: 4 }]));
 const newCat = await op('addEntertainmentCategory', () => svc.addEntertainmentCategory(user, { name: 'Cat', type: 'reading', startDate: '2026-01-01', daysOfWeek: { Friday: 1 }, frequency: 0, seriesCount: 0, description: null }));
 await op('deleteSeries (cascada a temporadas e historial)', () => svc.deleteSeries(ser.id));

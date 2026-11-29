@@ -50,13 +50,33 @@ export type HistoryKind = 'watch' | 'read';
 type Ep = { season: number; episode: number };
 const kindOf = (kind: HistoryKind): Kind => (kind === 'read' ? READ : WATCH);
 
-export async function addHistoryRows(kind: HistoryKind, seriesId: string, episodes: Ep[], timestamp: number): Promise<number> {
+// Fase 7.6c: devuelve los ids de las filas creadas (la ficha de «Deshacer» del Registro).
+export async function addHistoryRows(kind: HistoryKind, seriesId: string, episodes: Ep[], timestamp: number): Promise<string[]> {
     const k = kindOf(kind);
     const userId = await ownerOf('series', seriesId);
+    const ids: string[] = [];
     for (const ep of episodes) {
-        await insertRow(k.table, userId, { series_id: seriesId, season_number: ep.season, episode_number: ep.episode, [k.tsColumn]: timestamp });
+        ids.push(await insertRow(k.table, userId, { series_id: seriesId, season_number: ep.season, episode_number: ep.episode, [k.tsColumn]: timestamp }));
     }
-    return episodes.length;
+    return ids;
+}
+
+// Fase 7.6c: id de la fila viva más reciente de un capítulo (o null). Mismo orden que el borrado
+// de la fila más reciente (marca de tiempo), con el id como desempate.
+export async function latestHistoryRowId(kind: HistoryKind, seriesId: string, ep: Ep): Promise<string | null> {
+    const k = kindOf(kind);
+    const row = await db().getFirstAsync<Row>(
+        `SELECT id FROM ${k.table}
+         WHERE series_id = ? AND season_number = ? AND episode_number = ? AND deleted_at IS NULL
+         ORDER BY ${k.tsColumn} DESC, created_at DESC, id DESC LIMIT 1`,
+        [seriesId, ep.season, ep.episode]
+    );
+    return row ? row.id : null;
+}
+
+// Fase 7.6c: borrado lógico de UNA fila por id (la que creó la marca que se deshace).
+export async function removeHistoryRowById(kind: HistoryKind, id: string): Promise<boolean> {
+    return softDelete(kindOf(kind).table, id);
 }
 
 // Borrado lógico de la fila más reciente de cada capítulo (si no hay ninguna, se salta).

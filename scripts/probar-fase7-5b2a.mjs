@@ -591,14 +591,21 @@ seccion('5. Comprobaciones estáticas');
         revisarPag(PAG) && /<PaginadorEstados[\s\S]*?estados=\{STATUS_TABS\}/.test(BACK) && pagSembrado !== PAG && !revisarPag(pagSembrado));
 
     // S3: sin gesture-handler, pager-view, reanimated ni PanResponder (src/ y package.json).
+    // Fase 7.6c (H15): la ÚNICA excepción es PanResponder en src/components/FilaDeslizable.js (la fila
+    // deslizable del Registro); gesture-handler, pager-view y reanimated siguen prohibidos en todo src/,
+    // también en ese archivo.
     const PROHIBIDO = /react-native-gesture-handler|react-native-pager-view|react-native-reanimated|\bPanResponder\b/;
-    const conProhibido = (fuentes) => Object.entries(fuentes).filter(([, c]) => PROHIBIDO.test(sinComentarios(c))).map(([f]) => f);
+    const PROHIBIDO_SIN_PAN = /react-native-gesture-handler|react-native-pager-view|react-native-reanimated/;
+    const EXCEPCION_PAN = 'src/components/FilaDeslizable.js';
+    const conProhibido = (fuentes) => Object.entries(fuentes)
+        .filter(([f, c]) => (f.replace(/\\/g, '/') === EXCEPCION_PAN ? PROHIBIDO_SIN_PAN : PROHIBIDO).test(sinComentarios(c))).map(([f]) => f);
     const fuentesSrc = Object.fromEntries(SRC_TODO.map((f) => [f, leer(f)]));
     const pkg = JSON.parse(leer('package.json'));
     const deps = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies });
     const sembradoS3 = { 'src/screens/Copia.js': "import { PanResponder } from 'react-native';\nimport PagerView from 'react-native-pager-view';" };
-    check('S3: sin react-native-gesture-handler, react-native-pager-view, react-native-reanimated ni PanResponder en src/ y package.json (control negativo sembrado)',
-        conProhibido(fuentesSrc).length === 0 && !deps.some((d) => PROHIBIDO.test(d)) && conProhibido(sembradoS3).length === 1,
+    const sembradoExcepcion = { [EXCEPCION_PAN]: "import { PanResponder } from 'react-native';\nimport { Swipeable } from 'react-native-gesture-handler';" };
+    check('S3: sin react-native-gesture-handler, react-native-pager-view, react-native-reanimated ni PanResponder en src/ y package.json, salvo PanResponder en FilaDeslizable.js (7.6c, H15); controles negativos sembrados (PanResponder en otro archivo y gesture-handler en FilaDeslizable.js)',
+        conProhibido(fuentesSrc).length === 0 && !deps.some((d) => PROHIBIDO.test(d)) && conProhibido(sembradoS3).length === 1 && conProhibido(sembradoExcepcion).length === 1,
         conProhibido(fuentesSrc).join(', '));
 
     // S4: Icono.js, único archivo que importa @react-native-vector-icons/lucide (y solo /static).
