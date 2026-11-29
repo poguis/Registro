@@ -20,6 +20,8 @@ import {
     structureFromRows, startOf, chapterNumbers, chapterCellState, progressFromStart,
     // Fase 7.6b: «Reanudar» (Continuar / Volver a leer) y la colocación al final de la vuelta en curso.
     canResume, decideContinue, decideRewatch, resumePlacement,
+    // Corrección O17 (7.6b): con leídos no se editan las partes ya leídas.
+    seasonEditState, episodeZeroLocked, seasonZeroLocked, canRemoveLastSeason,
 } from '../entertainment/seriesDetail';
 import { watchedCount } from '../entertainment/queue';
 import PuntoInicio from '../components/PuntoInicio';
@@ -257,6 +259,8 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
         const ctx = formStartContext(isEditing ? originalList.find((s) => s.id === editingSeriesId) : null);
         const formErrors = {
             nombre: () => 'El nombre es obligatorio',
+            temporadaVista: () => 'No puedes cambiar partes que ya leíste.',
+            temporadaMinimo: (ref) => `La parte ${ref.season} no puede tener menos de ${ref.episode} tomos (vas en ${episodeLabel(ref, true)}).`,
             temporadaVacia: () => 'Cada parte debe tener al menos 1 tomo.',
             unidades: () => 'Tomos inválidos',
             inicioInexistente: (ref) => `El punto de inicio (${episodeLabel(ref, true)}) no existe en la obra. Elige otro en «Empieza en».`,
@@ -685,6 +689,10 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
         );
     };
 
+    // Corrección O17 (H21–H23): bloqueos de la estructura de la obra guardada (null al crear o sin
+    // leídos). Solo los usa el formulario de abajo; handleSave valida lo mismo por formStartContext.
+    const bloqueos = formStartContext(isEditing ? originalList.find((x) => x.id === editingSeriesId) : null).locks;
+
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]}>
             <View style={[styles.header, { borderBottomColor: theme.line }]}>
@@ -806,42 +814,60 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
                             <TextInput placeholder="Descripción" style={[styles.input, { color: theme.ink, backgroundColor: theme.raised, borderColor: theme.lineStrong }]} placeholderTextColor={theme.muted} value={description} onChangeText={setDescription} />
                             
                             <Text style={[styles.modalSubtitle, { color: theme.ink, marginTop: 10 }]}>Partes y Tomos</Text>
-                            {/* 7.6a (H1): la parte 0 va primera; cada parte puede tener tomo 0. */}
+                            {/* 7.6a (H1): la parte 0 va primera; cada parte puede tener tomo 0.
+                                Corrección O17 (H22): con leídos, la Parte 0 no se agrega ni se quita («Leída»). */}
                             <TouchableOpacity
                                 accessibilityRole="switch"
-                                accessibilityState={{ checked: seasons.some((s) => Number(s.number) === 0) }}
+                                accessibilityState={{ checked: seasons.some((s) => Number(s.number) === 0), disabled: seasonZeroLocked(bloqueos) }}
+                                disabled={seasonZeroLocked(bloqueos)}
                                 onPress={() => setSeasons(toggleSeasonZero(seasons))}
                                 style={[styles.zeroToggle, { backgroundColor: seasons.some((s) => Number(s.number) === 0) ? theme.soft : theme.raised, borderColor: seasons.some((s) => Number(s.number) === 0) ? theme.accent : theme.lineStrong }]}
                             >
-                                <Text style={[styles.zeroToggleText, { color: seasons.some((s) => Number(s.number) === 0) ? theme.accent : theme.ink }]}>
-                                    {seasons.some((s) => Number(s.number) === 0) ? '✓ ' : ''}Parte 0 (especiales)
+                                <Text style={[styles.zeroToggleText, { color: seasonZeroLocked(bloqueos) ? theme.muted : seasons.some((s) => Number(s.number) === 0) ? theme.accent : theme.ink }]}>
+                                    {seasons.some((s) => Number(s.number) === 0) ? '✓ ' : ''}Parte 0 (especiales){seasonZeroLocked(bloqueos) ? ' · Leída' : ''}
                                 </Text>
                             </TouchableOpacity>
-                            {seasons.map((s, idx) => (
-                                <View key={`p-${s.number}`} style={styles.seasonRow}>
-                                    <Text style={{ color: theme.ink, width: 60 }}>Parte {s.number}</Text>
-                                    <TextInput
-                                        placeholder="Tomos"
-                                        keyboardType="numeric"
-                                        style={[styles.inputSeason, { color: theme.ink, backgroundColor: theme.raised, borderColor: theme.lineStrong }]}
-                                        placeholderTextColor={theme.muted}
-                                        value={s.episodes}
-                                        onChangeText={(val) => updateSeasonEpisodes(idx, val)}
-                                    />
-                                    <TouchableOpacity
-                                        accessibilityRole="switch"
-                                        accessibilityState={{ checked: !!s.zero }}
-                                        accessibilityLabel={`Tomo 0 de la parte ${s.number}`}
-                                        onPress={() => setSeasons(toggleEpisodeZero(seasons, Number(s.number)))}
-                                        style={[styles.zeroChip, { backgroundColor: s.zero ? theme.accent : theme.raised, borderColor: s.zero ? theme.accent : theme.lineStrong }]}
-                                    >
-                                        <Text style={[styles.zeroChipText, { color: s.zero ? theme.onAccent : theme.ink }]} numberOfLines={1}>Tomo 0</Text>
-                                    </TouchableOpacity>
-                                </View>
-                            ))}
+                            {seasons.map((s, idx) => {
+                                // Corrección O17 (H21–H23): anteriores al puntero «Leída» (sin teclado); la del
+                                // puntero con su mínimo; las posteriores y nuevas, libres.
+                                const edicion = seasonEditState(bloqueos, s.number);
+                                const ceroBloqueado = episodeZeroLocked(bloqueos, s.number);
+                                return (
+                                    <View key={`p-${s.number}`} style={styles.seasonRow}>
+                                        <Text style={{ color: theme.ink, width: 60 }}>Parte {s.number}</Text>
+                                        <TextInput
+                                            placeholder="Tomos"
+                                            keyboardType="numeric"
+                                            editable={edicion.estado !== 'vista'}
+                                            style={[styles.inputSeason, { color: edicion.estado === 'vista' ? theme.muted : theme.ink, backgroundColor: theme.raised, borderColor: theme.lineStrong }]}
+                                            placeholderTextColor={theme.muted}
+                                            value={s.episodes}
+                                            onChangeText={(val) => updateSeasonEpisodes(idx, val)}
+                                        />
+                                        <TouchableOpacity
+                                            accessibilityRole="switch"
+                                            accessibilityState={{ checked: !!s.zero, disabled: ceroBloqueado }}
+                                            accessibilityLabel={`Tomo 0 de la parte ${s.number}`}
+                                            disabled={ceroBloqueado}
+                                            onPress={() => setSeasons(toggleEpisodeZero(seasons, Number(s.number)))}
+                                            style={[styles.zeroChip, { backgroundColor: s.zero && !ceroBloqueado ? theme.accent : theme.raised, borderColor: s.zero && !ceroBloqueado ? theme.accent : theme.lineStrong }]}
+                                        >
+                                            <Text style={[styles.zeroChipText, { color: ceroBloqueado ? theme.muted : s.zero ? theme.onAccent : theme.ink }]} numberOfLines={1}>{s.zero && ceroBloqueado ? '✓ ' : ''}Tomo 0</Text>
+                                        </TouchableOpacity>
+                                        {edicion.estado === 'vista' ? (
+                                            <Text style={[styles.seasonMark, { color: theme.muted }]} numberOfLines={1}>Leída</Text>
+                                        ) : edicion.estado === 'minimo' ? (
+                                            <Text style={[styles.seasonMark, { color: theme.muted }]} numberOfLines={1}>mín. {Math.max(1, edicion.minimo)}</Text>
+                                        ) : null}
+                                    </View>
+                                );
+                            })}
                             <View style={{ flexDirection: 'row', gap: 10 }}>
                                 <TouchableOpacity onPress={handleAddSeason} style={[styles.smallButton, { backgroundColor: theme.accent }]}><Text style={{ color: theme.onAccent }}>+ Parte</Text></TouchableOpacity>
-                                <TouchableOpacity onPress={handleRemoveSeason} style={[styles.smallButton, { backgroundColor: theme.danger }]}><Text style={{ color: theme.onDanger }}>- Parte</Text></TouchableOpacity>
+                                <TouchableOpacity
+                                    onPress={() => (canRemoveLastSeason(bloqueos, seasons) ? handleRemoveSeason() : informar('Aviso', 'No puedes cambiar partes que ya leíste.'))}
+                                    style={[styles.smallButton, { backgroundColor: theme.danger }]}
+                                ><Text style={{ color: theme.onDanger }}>- Parte</Text></TouchableOpacity>
                             </View>
 
                             {/* 7.6a (H2, H4): el punto de inicio, en un panel dentro de este formulario (sin teclado). */}
@@ -988,6 +1014,8 @@ const styles = StyleSheet.create({
     zeroToggleText: { fontFamily: FONT.semibold, fontSize: 14 },
     zeroChip: { minHeight: 40, borderWidth: 1, borderRadius: RADIUS.sm, paddingHorizontal: 10, justifyContent: 'center', flexShrink: 0 },
     zeroChipText: { fontFamily: FONT.semibold, fontSize: 13 },
+    // Corrección O17: «Leída» / «mín. N» al final de la fila de una parte.
+    seasonMark: { fontFamily: FONT.medium, fontSize: 12, flexShrink: 0 },
     gridItemBefore: { opacity: 0.45 },
     modalButtons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 20 },
     modalButton: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: RADIUS.sm },

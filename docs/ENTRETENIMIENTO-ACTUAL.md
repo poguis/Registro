@@ -113,6 +113,7 @@ Las mismas columnas, con otros nombres: **temporada = "Parte" y capítulo = "Tom
 
 **Reanudar (capítulos o temporadas nuevas)** (**C7**): no hay un "reanudar". **Corregido en la 7.6b:** botón «Reanudar» en las tarjetas de En espera y Terminado → «Continuar» (capítulo siguiente al último visto) o «Volver a ver» (desde el inicio elegido, con el historial conservado); ver `claude/DISENO-ENTRETENIMIENTO.md`, Decisiones de la 7.6 (H5–H10, H16–H19). Lo que sigue describe el comportamiento anterior.
 - Al editar una serie terminada para agregar el capítulo 21 a la T6, o una T7, la serie **sigue en Terminado y fuera de la cola** (`series.ts:83-97` no toca el estado).
+- (Hasta la corrección O17 de la 7.6b, el formulario también dejaba cambiar temporadas ya vistas, antes del puntero: capítulos agregados ahí se pintaban vistos sin historial y quitar capítulos vistos dejaba historial huérfano. **Corregido en la 7.6b (O17, H20–H23):** con vistos, las temporadas anteriores a la del puntero quedan bloqueadas y la del puntero no baja de su capítulo.)
 - **Capítulo nuevo en la última temporada:** la única vía es la grilla. Tocar el 21 lo da por **visto** (vuelve a preguntar En espera o Terminado; el conteo pasa de 120 a 121). Tocar el 20 lo deja en Mirando y lo marca como **no visto** (el conteo baja a 119).
 - **Temporada nueva:** sí funciona tocando su C1. La serie pasa a Mirando en T7E1, con el conteo intacto (120) y T7E1 primera en la cola.
 

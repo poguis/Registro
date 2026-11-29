@@ -20,7 +20,11 @@
 //   7. D2: el título vinculado (misma transacción y la reconciliación)
 //   8. outbox y sync entre 2 dispositivos
 //   9. comprobaciones estáticas (con controles negativos)
-//  10. versión
+//  10. versión (al menos 1.4.9 / 23)
+//  11. corrección O17 (H20–H23): con vistos no se editan las temporadas ya vistas — motor
+//      (structureLocks), validateSeriesForm con locks y su orden, la defensa con el handleSave real
+//      (video y lectura), estáticas, y los dos huecos de la 7.6b (P2: una entrada de outbox por fila
+//      al reabrir desde la grilla; D2 con «Volver a ver»); versión 1.4.10 / 24
 //
 // Uso: node scripts/probar-fase7-6b.mjs
 import { extraer, instanciar as instanciarPantalla } from './lib/extraer-pantalla.mjs'; // antes que test-hooks
@@ -699,8 +703,245 @@ seccion('9. Comprobaciones estáticas (con controles negativos)');
 // =============================================================================================
 seccion('10. Versión');
 {
+    // Desde la corrección O17 (1.4.10 / 24) la 7.6b exige «al menos»; la versión exacta va en la sección 11.
     const app = JSON.parse(leer('app.json')).expo;
-    check('versión 1.4.9 / versionCode 23', app.version === '1.4.9' && app.android.versionCode === 23, `${app.version} / ${app.android.versionCode}`);
+    const versionNum = app.version.split('.').map(Number).reduce((a, n) => a * 1000 + n, 0);
+    check('versión al menos 1.4.9 / versionCode 23', versionNum >= 1004009 && app.android.versionCode >= 23, `${app.version} / ${app.android.versionCode}`);
+}
+
+// =============================================================================================
+// Corrección O17 (H20–H23): con vistos no se editan las temporadas ya vistas. Tablas escritas a mano.
+seccion('11. Corrección O17: no se editan temporadas ya vistas');
+{
+    const REF_76B = 'a81e722'; // la 7.6b antes de la corrección
+    const N10 = (n) => ({ season_number: n, episode_count: 10, has_episode_zero: 0 });
+    // Serie guardada (como la carga fetchSeries): T1–T5 de 10 capítulos salvo que se indique otra cosa.
+    const guardada = (status, cs, ce, { watched = 34, seasons = [1, 2, 3, 4, 5].map(N10), is = 1, ie = 1 } = {}) =>
+        ({ id: 'x', status, watched_count: watched, current_season: cs, current_episode: ce, initial_season: is, initial_episode: ie, seasons });
+    const L = (s) => motorDetalle.structureLocks(s);
+    const est = (locks, n) => { const e = motorDetalle.seasonEditState(locks, n); return e.estado === 'minimo' ? `mín ${e.minimo}` : e.estado; };
+    const filasDe = (nums) => nums.map((n) => ({ number: n, episodes: '10' }));
+    const vista = (s, nums = [1, 2, 3, 4, 5, 6]) => {
+        const locks = L(s);
+        return { estados: nums.map((n) => est(locks, n)), quitarT5: motorDetalle.canRemoveLastSeason(locks, filasDe([1, 2, 3, 4, 5])), quitarT4: motorDetalle.canRemoveLastSeason(locks, filasDe([1, 2, 3, 4])), quitarT6: motorDetalle.canRemoveLastSeason(locks, filasDe([1, 2, 3, 4, 5, 6])) };
+    };
+    const esperadoT4C5 = { estados: ['vista', 'vista', 'vista', 'mín 5', 'libre', 'libre'], quitarT5: true, quitarT4: false, quitarT6: true };
+    // 1–2. La serie base en Mirando, En espera y Terminado (en las cerradas el puntero es el último visto).
+    tabla('motor: T1–T5 de 10 con el puntero en T4 · C5 (H21, H23)', [
+        { caso: 'Mirando: T1–T3 vistas, T4 mín. 5, T5 y T6 nueva libres; − quita T5 o T6, no T4', esperado: esperadoT4C5, obtenido: vista(guardada('Mirando', 4, 5)) },
+        { caso: 'Pausado: la misma regla', esperado: esperadoT4C5, obtenido: vista(guardada('Pausado', 4, 5)) },
+    ]);
+    tabla('motor: la misma serie cerrada (el puntero es el último visto)', [
+        { caso: 'En espera en T4 · C5', esperado: esperadoT4C5, obtenido: vista(guardada('En espera', 4, 5)) },
+        { caso: 'Terminado en T4 · C5', esperado: esperadoT4C5, obtenido: vista(guardada('Terminado', 4, 5)) },
+    ]);
+    // 3. Sin vistos, o sin filas de temporada (P2): todo libre.
+    const libre = { estados: ['libre', 'libre', 'libre', 'libre', 'libre', 'libre'], quitarT5: true, quitarT4: true, quitarT6: true };
+    tabla('motor: sin bloqueos', [
+        { caso: 'sin vistos (watched_count 0): null y todo libre', esperado: { locks: null, ...libre, t0: false }, obtenido: { locks: L(guardada('Mirando', 4, 5, { watched: 0 })), ...vista(guardada('Mirando', 4, 5, { watched: 0 })), t0: motorDetalle.seasonZeroLocked(L(guardada('Mirando', 4, 5, { watched: 0 }))) } },
+        { caso: 'con vistos pero sin filas de temporada (P2): null y todo libre', esperado: { locks: null, ...libre }, obtenido: { locks: L(guardada('Mirando', 2, 30, { seasons: [] })), ...vista(guardada('Mirando', 2, 30, { seasons: [] })) } },
+        { caso: 'al crear (sin serie): formStartContext da locks null', esperado: null, obtenido: motorDetalle.formStartContext(null).locks },
+    ]);
+    // 4. Nueva tras «Volver a ver» con el inicio (y el puntero) en T3 · C1 (H16).
+    tabla('motor: Nueva tras «Volver a ver» con inicio en T3 · C1', [
+        { caso: 'T1–T2 vistas (de la vuelta anterior), T3 mín. 1, T4–T5 libres', esperado: ['vista', 'vista', 'mín 1', 'libre', 'libre'], obtenido: [1, 2, 3, 4, 5].map((n) => est(L(guardada('Nueva', 3, 1, { is: 3, ie: 1 })), n)) },
+    ]);
+    // 5. Temporada 0.
+    const conT0 = [{ season_number: 0, episode_count: 3, has_episode_zero: 0 }, N10(1), N10(2)];
+    const lT0a = L(guardada('Mirando', 0, 2, { seasons: conT0, is: 0, ie: 1 }));
+    const lT0b = L(guardada('Mirando', 2, 1, { seasons: conT0, is: 0, ie: 1 }));
+    tabla('motor: temporada 0', [
+        { caso: 'puntero en T0 · C2: T0 mín. 2, T1–T2 libres; la opción T0 bloqueada', esperado: { estados: ['mín 2', 'libre', 'libre'], t0: true }, obtenido: { estados: [0, 1, 2].map((n) => est(lT0a, n)), t0: motorDetalle.seasonZeroLocked(lT0a) } },
+        { caso: 'puntero en T2 · C1: T0 y T1 vistas, T2 mín. 1; la opción T0 bloqueada', esperado: { estados: ['vista', 'vista', 'mín 1'], t0: true }, obtenido: { estados: [0, 1, 2].map((n) => est(lT0b, n)), t0: motorDetalle.seasonZeroLocked(lT0b) } },
+    ]);
+    // 6. Capítulo 0.
+    const lC0 = L(guardada('Mirando', 2, 3, { seasons: [N10(1), { ...N10(2), has_episode_zero: 1 }, N10(3)] }));
+    tabla('motor: capítulo 0 (episodeZeroLocked)', [
+        { caso: 'puntero en T2 · C3 (T2 con C0): bloqueado en T1 y T2, libre en T3', esperado: [true, true, false], obtenido: [1, 2, 3].map((n) => motorDetalle.episodeZeroLocked(lC0, n)) },
+        { caso: 'sin vistos: nunca bloqueado', esperado: [false, false, false], obtenido: [1, 2, 3].map((n) => motorDetalle.episodeZeroLocked(L(guardada('Mirando', 2, 3, { watched: 0 })), n)) },
+    ]);
+    // 7. validateSeriesForm (pura) con el contexto real de formStartContext: códigos y orden.
+    const sB = guardada('Mirando', 4, 5);
+    const ctxB = motorDetalle.formStartContext(sB);
+    const base = () => [1, 2, 3, 4, 5].map((n) => ({ number: n, episodes: '10', zero: false }));
+    const cambiar = (n, cambios) => base().map((r) => (r.number === n ? { ...r, ...cambios } : r));
+    const v = (rows, name = 'X', ctx = ctxB) => { const r = motorDetalle.validateSeriesForm({ name, seasons: rows, status: 'Mirando', currentSeason: 1, currentEpisode: 1, ...ctx }); return r.error ? (r.ref ? `${r.error} ${lbl(r.ref)}` : r.error) : 'ok'; };
+    tabla('validateSeriesForm con locks (orden: nombre → temporadaVista → temporadaMinimo → temporadaVacia → …)', [
+        { caso: 'T2 de 10 a 11 → temporadaVista', esperado: 'temporadaVista', obtenido: v(cambiar(2, { episodes: '11' })) },
+        { caso: 'T2 quitada → temporadaVista', esperado: 'temporadaVista', obtenido: v(base().filter((r) => r.number !== 2)) },
+        { caso: 'T0 agregada → temporadaVista', esperado: 'temporadaVista', obtenido: v([{ number: 0, episodes: '2' }, ...base()]) },
+        { caso: 'C0 de T1 activado → temporadaVista', esperado: 'temporadaVista', obtenido: v(cambiar(1, { zero: true })) },
+        { caso: 'C0 de T4 (la del puntero) activado → temporadaVista (P3)', esperado: 'temporadaVista', obtenido: v(cambiar(4, { zero: true })) },
+        { caso: 'T4 y T5 quitadas (la del puntero) → temporadaVista (P3)', esperado: 'temporadaVista', obtenido: v(base().filter((r) => r.number <= 3)) },
+        { caso: 'T4 con 4 → temporadaMinimo con ref T4C5', esperado: 'temporadaMinimo T4C5', obtenido: v(cambiar(4, { episodes: '4' })) },
+        { caso: 'T4 vacía → temporadaMinimo (antes que temporadaVacia)', esperado: 'temporadaMinimo T4C5', obtenido: v(cambiar(4, { episodes: '' })) },
+        { caso: 'T2 cambiada y T5 vacía → temporadaVista (antes que temporadaVacia)', esperado: 'temporadaVista', obtenido: v(cambiar(2, { episodes: '9' }).map((r) => (r.number === 5 ? { ...r, episodes: '' } : r))) },
+        { caso: 'T5 (libre) vacía → temporadaVacia (O4)', esperado: 'temporadaVacia', obtenido: v(cambiar(5, { episodes: '' })) },
+        { caso: 'sin nombre y T2 cambiada → nombre primero', esperado: 'nombre', obtenido: v(cambiar(2, { episodes: '11' }), ' ') },
+        { caso: 'permitidos: T4 12 · T4 5 · T5 3 · T5 quitada · T6 agregada', esperado: ['ok', 'ok', 'ok', 'ok', 'ok'], obtenido: [v(cambiar(4, { episodes: '12' })), v(cambiar(4, { episodes: '5' })), v(cambiar(5, { episodes: '3' })), v(base().filter((r) => r.number !== 5)), v([...base(), { number: 6, episodes: '10' }])] },
+        { caso: 'sin locks (las filas de la 7.6a): siguen inicioBloqueado y punteroInexistente', esperado: ['inicioBloqueado T0C1', 'punteroInexistente T1C3'], obtenido: [v([{ number: 1, episodes: '3' }], 'X', { startLocked: true, start: { season: 0, episode: 1 }, pointer: { season: 1, episode: 1 } }), v([{ number: 1, episodes: '2' }], 'X', { startLocked: true, start: { season: 1, episode: 1 }, pointer: { season: 1, episode: 3 } })] },
+    ]);
+
+    // 8–10. La defensa con el handleSave real (video y lectura).
+    const textos = {
+        video: { vista: 'No puedes cambiar temporadas que ya viste.', minimo: 'La temporada T4 no puede tener menos de 5 capítulos (vas en T4 · C5).' },
+        reading: { vista: 'No puedes cambiar partes que ya leíste.', minimo: 'La parte 4 no puede tener menos de 5 tomos (vas en Parte 4 · Tomo 5).' },
+    };
+    for (const type of ['video', 'reading']) {
+        const E = await entorno();
+        const cat = await E.categoria(type);
+        const s0 = await E.agregar(cat, 'O17', [1, 2, 3, 4, 5].map((n) => [n, 10]));
+        const vistos = [];
+        for (const t of [1, 2, 3]) for (let c = 1; c <= 10; c++) vistos.push({ season: t, episode: c });
+        for (let c = 1; c <= 4; c++) vistos.push({ season: 4, episode: c });
+        E.ok(await quiet(() => E.db.markEpisodesWatched(s0.id, type, vistos, { season: 4, episode: 5, status: 'Mirando' }, Date.UTC(2026, 10, 25, 12))), 'markEpisodesWatched');
+        await pausa(3);
+        const foto = async () => {
+            const s = await E.serie(cat, 'O17');
+            const outbox = (await E.dev.svc.db.getFirstAsync('SELECT COALESCE(MAX(id), 0) m FROM outbox')).m;
+            return { updated: s.updated_at, puntero: ptr(s), inicial: ini(s), temporadas: s.seasons.map((x) => [x.season_number, x.episode_count, x.has_episode_zero, x.updated_at]), outbox };
+        };
+        const guardar = async (rows) => {
+            const H = hojas();
+            const originalList = await E.lista(cat);
+            const s = originalList.find((x) => x.name === 'O17');
+            const handleSave = instanciar(extraer(PANT[type], 'handleSave'), {
+                name: 'O17', description: '', status: s.status, seasons: rows, currentSeason: 1, currentEpisode: 1, isEditing: true, editingSeriesId: s.id,
+                originalList, category: cat, currentCategory: cat, db: E.db, ...H, setModalVisible: () => {}, fetchSeries: () => {}, resetForm: () => {},
+            });
+            await quiet(() => handleSave());
+            await pausa(3);
+            return H.registro.map((x) => x.mensaje);
+        };
+        const T = textos[type];
+        const prohibidos = [
+            ['T2 de 10 a 11', cambiar(2, { episodes: '11' }), T.vista],
+            ['C0 de T4 activado', cambiar(4, { zero: true }), T.vista],
+            ['T0 agregada', [{ number: 0, episodes: '2', zero: false }, ...base()], T.vista],
+            ['T4 con 4', cambiar(4, { episodes: '4' }), T.minimo],
+            ['T4 y T5 quitadas', base().filter((r) => r.number <= 3), T.vista],
+        ];
+        const filasP = [];
+        const inicio = await foto();
+        for (const [caso, rows, texto] of prohibidos) {
+            const alertas = await guardar(rows);
+            filasP.push({ caso: `${type}: ${caso}`, esperado: { alertas: [texto], sinCambios: true }, obtenido: { alertas, sinCambios: igual(await foto(), inicio) } });
+        }
+        tabla(`defensa con el handleSave real (${type}): cada intento prohibido da su texto y no escribe nada`, filasP);
+        const permitidos = [
+            ['T4 de 10 a 12', cambiar(4, { episodes: '12' }), [[1, 10], [2, 10], [3, 10], [4, 12], [5, 10]]],
+            ['T4 a 5 (el mínimo)', cambiar(4, { episodes: '5' }), [[1, 10], [2, 10], [3, 10], [4, 5], [5, 10]]],
+            ['T5 a 3', [...cambiar(4, { episodes: '5' })].map((r) => (r.number === 5 ? { ...r, episodes: '3' } : r)), [[1, 10], [2, 10], [3, 10], [4, 5], [5, 3]]],
+            ['T6 agregada', [...cambiar(4, { episodes: '5' })].map((r) => (r.number === 5 ? { ...r, episodes: '3' } : r)).concat([{ number: 6, episodes: '10', zero: false }]), [[1, 10], [2, 10], [3, 10], [4, 5], [5, 3], [6, 10]]],
+        ];
+        const filasOk = [];
+        for (const [caso, rows, estructura] of permitidos) {
+            const alertas = await guardar(rows);
+            const s = await E.serie(cat, 'O17');
+            filasOk.push({ caso: `${type}: ${caso}`, esperado: { alertas: [], estructura, puntero: 'T4C5', inicial: 'T1C1', status: 'Mirando' }, obtenido: { alertas, estructura: s.seasons.map((x) => [x.season_number, x.episode_count]), puntero: ptr(s), inicial: ini(s), status: s.status } });
+        }
+        tabla(`defensa con el handleSave real (${type}): los cambios permitidos se guardan y no mueven puntero ni inicio`, filasOk);
+    }
+
+    // 11–12. Estáticas con controles negativos.
+    const src = { video: leer(PANT.video), reading: leer(PANT.reading) };
+    const marca = { video: 'Vista', reading: 'Leída' };
+    const formulario = (s) => { const i = s.indexOf('<HojaConTeclado visible={modalVisible}'); return s.slice(i, s.indexOf('</HojaConTeclado>', i)); };
+    const camposOk = (s, m) => {
+        const f = formulario(s);
+        return /const bloqueos = formStartContext\(isEditing \? originalList\.find\(\(x\) => x\.id === editingSeriesId\) : null\)\.locks;/.test(s)
+            && /editable=\{edicion\.estado !== 'vista'\}/.test(f) && f.includes(`numberOfLines={1}>${m}</Text>`) && /mín\. \{Math\.max\(1, edicion\.minimo\)\}/.test(f)
+            && /disabled=\{ceroBloqueado\}/.test(f) && /disabled=\{seasonZeroLocked\(bloqueos\)\}/.test(f) && f.includes(`seasonZeroLocked(bloqueos) ? ' · ${m}' : ''`)
+            && /accessibilityState=\{\{ checked: !!s\.zero, disabled: ceroBloqueado \}\}/.test(f);
+    };
+    check('los campos de temporadas bloqueadas no son editables y muestran «Vista» / «Leída»; la del puntero su «mín. N»; la chip del C0 y la opción T0 deshabilitadas; control negativo detectado',
+        camposOk(src.video, marca.video) && camposOk(src.reading, marca.reading) && !camposOk(src.video.replace("editable={edicion.estado !== 'vista'}", 'editable'), marca.video));
+    const ref76b = { video: spawnSync('git', ['show', `${REF_76B}:${PANT.video}`], { encoding: 'utf8' }).stdout || '', reading: spawnSync('git', ['show', `${REF_76B}:${PANT.reading}`], { encoding: 'utf8' }).stdout || '' };
+    const fn = (s, n) => { const i = s.indexOf(`const ${n} = `); if (i < 0) return ''; const j = s.indexOf('\n    const ', i + 1); return s.slice(i, j); };
+    const sinTocar = (t) => ['handleRemoveSeason', 'handleAddSeason', 'updateSeasonEpisodes', 'handleEdit'].every((n) => fn(src[t], n).length > 0 && fn(src[t], n) === fn(ref76b[t], n));
+    const quitarOk = (s, texto) => s.includes(`onPress={() => (canRemoveLastSeason(bloqueos, seasons) ? handleRemoveSeason() : informar('Aviso', '${texto}'))}`) && !/onPress=\{handleRemoveSeason\}/.test(s);
+    const sinModalNuevo = (t) => (src[t].match(/<Modal\b/g) || []).length === (ref76b[t].match(/<Modal\b/g) || []).length && (src[t].match(/<TextInput\b/g) || []).length === (ref76b[t].match(/<TextInput\b/g) || []).length;
+    check(`«− Temporada» / «− Parte» pasa por canRemoveLastSeason; handleRemoveSeason, handleAddSeason, updateSeasonEpisodes y handleEdit idénticos a ${REF_76B}; sin Modal ni TextInput nuevos; control negativo detectado`,
+        ref76b.video.length > 0 && quitarOk(src.video, textos.video.vista) && quitarOk(src.reading, textos.reading.vista) && sinTocar('video') && sinTocar('reading') && sinModalNuevo('video') && sinModalNuevo('reading')
+        && !quitarOk(src.video.replace(`onPress={() => (canRemoveLastSeason(bloqueos, seasons) ? handleRemoveSeason() : informar('Aviso', '${textos.video.vista}'))}`, 'onPress={handleRemoveSeason}'), textos.video.vista)
+        && fn(src.video.replace("informar('Aviso', 'Debe haber al menos una temporada.')", "informar('Aviso', 'x')"), 'handleRemoveSeason') !== fn(ref76b.video, 'handleRemoveSeason'));
+    // El motor nuevo es puro (sin React, SQLite, Alert ni db) y lo reexporta seriesDetail.
+    const motor = leer('src/entertainment/structureLocks.ts');
+    const puro = (s) => !/^import[^\n]*from '(react|react-native|expo-sqlite)[^']*'|^import[^\n]*services\/db/m.test(s) && !/\bAlert\.alert\(|\bdb\.[A-Za-z]+\(/.test(s);
+    check('structureLocks.ts es puro y seriesDetail.ts lo reexporta; control negativo detectado',
+        puro(motor) && /from '\.\/structureLocks'/.test(leer('src/entertainment/seriesDetail.ts')) && !puro(`${motor}\nimport { Alert } from 'react-native';`));
+
+    // 13. Hueco P2: la grilla que reabre una serie cerrada deja una entrada de outbox por fila escrita.
+    const filasP2 = [];
+    for (const type of ['video', 'reading']) {
+        const E = await entorno();
+        const cat = await E.categoria(type);
+        const S0 = await E.agregar(cat, 'S', [[1, 2]]);
+        const A0 = await E.agregar(cat, 'A', [[1, 6]]);
+        await E.marcar(type, S0, caps(2), fin(1, 2));
+        await E.marcar(type, A0, caps(4), fin(1, 5, 'Mirando'));
+        await E.editarTemporadas(await E.serie(cat, 'S'), [[1, 5]]);
+        const lista = await E.lista(cat);
+        const s = lista.find((x) => x.name === 'S');
+        const marcaOb = (await E.dev.svc.db.getFirstAsync('SELECT COALESCE(MAX(id), 0) m FROM outbox')).m;
+        const H = hojas(['Marcar']);
+        const updateToChapter = instanciar(extraer(PANT[type], 'updateToChapter'), { activeSeries: s, originalList: lista, category: cat, db: E.db, ...H, fetchSeries: () => {}, setActiveSeries: () => {} });
+        await quiet(() => updateToChapter(s.id, 1, 4));
+        const entradas = await E.dev.svc.db.getAllAsync('SELECT table_name t, row_id r, COUNT(*) n FROM outbox WHERE id > ? GROUP BY table_name, row_id', [marcaOb]);
+        const nuevasHist = (await E.dev.svc.db.getAllAsync(`SELECT id FROM ${HIST[type]} WHERE series_id = ? AND deleted_at IS NULL AND season_number = 1 AND episode_number IN (3, 4)`, [s.id])).map((x) => x.id).sort();
+        const S = await E.serie(cat, 'S');
+        filasP2.push({
+            caso: `${type}: Terminado 1×2 → 1×5, tocar T1C4 (marca C3 y C4)`,
+            esperado: { status: 'Mirando', porTabla: { [HIST[type]]: 2, series: 1, otras: 0 }, unaPorFila: true, historial: nuevasHist, serie: [s.id] },
+            obtenido: {
+                status: S.status, porTabla: { [HIST[type]]: entradas.filter((x) => x.t === HIST[type]).length, series: entradas.filter((x) => x.t === 'series').length, otras: entradas.filter((x) => x.t !== HIST[type] && x.t !== 'series').length },
+                unaPorFila: entradas.every((x) => x.n === 1),
+                historial: entradas.filter((x) => x.t === HIST[type]).map((x) => x.r).sort(), serie: entradas.filter((x) => x.t === 'series').map((x) => x.r),
+            },
+        });
+    }
+    tabla('hueco P2: la grilla que reabre una serie cerrada (con colocación) deja una entrada de outbox por fila escrita', filasP2);
+
+    // 14. Hueco D2 con «Volver a ver»: el título vinculado Terminado → Mirando en la misma transacción.
+    {
+        const { reconcileLinkedTitles } = await import('../src/data/repositories/series.ts');
+        const { mutateFromSync } = await import('../src/data/db/connection.ts');
+        const filasD2 = [];
+        for (const type of ['video', 'reading']) {
+            const E = await entorno();
+            const cat = await E.categoria(type);
+            const nuevo = type === 'video' ? { type: 'series', subtype: null, start_year: null } : { type: 'reading', subtype: 'comic', start_year: null };
+            const s0 = await E.agregar(cat, 'Vinculada', [[1, 3]], [1, 1], { newTitle: nuevo });
+            await E.marcar(type, s0, caps(3), fin(1, 3));
+            const titulo = async () => (await E.dev.svc.db.getFirstAsync('SELECT status FROM backlog WHERE id = ?', [s0.backlog_id])).status;
+            const t0 = await titulo();
+            const outbox = async () => (await E.dev.svc.db.getAllAsync('SELECT table_name t, row_id r FROM outbox ORDER BY id')).map((x) => `${x.t}:${x.r}`);
+            const marcaOb = (await outbox()).length;
+            DEV_FLAGS.DEV_FAIL_TX = true;
+            const fallida = await quiet(() => E.db.resumeSeries(s0.id, { mode: 'rewatch', pointer: { season: 1, episode: 1 }, interleaveOffset: 0 }));
+            DEV_FLAGS.DEV_FAIL_TX = false;
+            const trasFalla = { ok: fallida.result ? fallida.result.success : fallida.success, status: (await E.serie(cat, 'Vinculada')).status, titulo: await titulo(), outbox: (await outbox()).length - marcaOb };
+            // El flujo real de la pantalla: «Reanudar» → «Volver a ver» → confirmar en la hoja H19.
+            const lista = await E.lista(cat);
+            const P = pantalla(E, type, cat, lista, [type === 'video' ? 'Volver a ver' : 'Volver a leer']);
+            await quiet(() => P.handleResume(lista[0]));
+            await quiet(() => P.confirmRewatch({ season: 1, episode: 1 }));
+            const S = await E.serie(cat, 'Vinculada');
+            const nuevas = (await outbox()).slice(marcaOb);
+            E.usar();
+            const escritas = await mutateFromSync(() => reconcileLinkedTitles(E.uid));
+            filasD2.push({
+                caso: `${type}: serie vinculada Terminado → «${type === 'video' ? 'Volver a ver' : 'Volver a leer'}» (y la misma con DEV_FAIL_TX)`,
+                esperado: { antes: 'Terminado', fallida: { ok: false, status: 'Terminado', titulo: 'Terminado', outbox: 0 }, status: 'Nueva', puntero: 'T1C1', titulo: 'Mirando', outbox: [`backlog:${s0.backlog_id}`, `series:${s0.id}`], reconciliacion: 0 },
+                obtenido: { antes: t0, fallida: trasFalla, status: S.status, puntero: ptr(S), titulo: await titulo(), outbox: [...new Set(nuevas)].sort(), reconciliacion: escritas },
+            });
+        }
+        tabla('hueco D2 con «Volver a ver»: el título vinculado pasa a Mirando en la misma transacción; la reconciliación escribe 0', filasD2);
+    }
+
+    // 15. Versión exacta de la corrección.
+    const app = JSON.parse(leer('app.json')).expo;
+    check('versión 1.4.10 / versionCode 24', app.version === '1.4.10' && app.android.versionCode === 24, `${app.version} / ${app.android.versionCode}`);
 }
 
 try { rmSync(WORK, { recursive: true, force: true }); } catch { /* conexiones abiertas en Windows */ }

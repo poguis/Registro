@@ -19,6 +19,8 @@ import {
     structureFromRows, startOf, chapterNumbers, chapterCellState, progressFromStart,
     // Fase 7.6b: «Reanudar» (Continuar / Volver a ver) y la colocación al final de la vuelta en curso.
     canResume, decideContinue, decideRewatch, resumePlacement,
+    // Corrección O17 (7.6b): con vistos no se editan las temporadas ya vistas.
+    seasonEditState, episodeZeroLocked, seasonZeroLocked, canRemoveLastSeason,
 } from '../entertainment/seriesDetail';
 import { watchedCount } from '../entertainment/queue';
 import PuntoInicio from '../components/PuntoInicio';
@@ -271,6 +273,8 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
         const ctx = formStartContext(isEditing ? originalList.find((s) => s.id === editingSeriesId) : null);
         const formErrors = {
             nombre: () => 'El nombre es obligatorio',
+            temporadaVista: () => 'No puedes cambiar temporadas que ya viste.',
+            temporadaMinimo: (ref) => `La temporada T${ref.season} no puede tener menos de ${ref.episode} capítulos (vas en ${episodeLabel(ref)}).`,
             temporadaVacia: () => 'Cada temporada debe tener al menos 1 capítulo.',
             unidades: () => 'Capítulos inválidos',
             inicioInexistente: (ref) => `El punto de inicio (${episodeLabel(ref)}) no existe en la serie. Elige otro en «Empieza en».`,
@@ -702,6 +706,10 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
         );
     };
 
+    // Corrección O17 (H21–H23): bloqueos de la estructura de la serie guardada (null al crear o sin
+    // vistos). Solo los usa el formulario de abajo; handleSave valida lo mismo por formStartContext.
+    const bloqueos = formStartContext(isEditing ? originalList.find((x) => x.id === editingSeriesId) : null).locks;
+
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]}>
             <View style={[styles.header, { borderBottomColor: theme.line }]}>
@@ -836,42 +844,60 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
                             <TextInput placeholder="Descripción" style={[styles.input, { color: theme.ink, backgroundColor: theme.raised, borderColor: theme.lineStrong }]} placeholderTextColor={theme.muted} value={description} onChangeText={setDescription} />
                             
                             <Text style={[styles.modalSubtitle, { color: theme.ink, marginTop: 10 }]}>Temporadas y Capítulos</Text>
-                            {/* 7.6a (H1): la temporada 0 va primera; cada temporada puede tener capítulo 0. */}
+                            {/* 7.6a (H1): la temporada 0 va primera; cada temporada puede tener capítulo 0.
+                                Corrección O17 (H22): con vistos, la T0 no se agrega ni se quita («Vista»). */}
                             <TouchableOpacity
                                 accessibilityRole="switch"
-                                accessibilityState={{ checked: seasons.some((s) => Number(s.number) === 0) }}
+                                accessibilityState={{ checked: seasons.some((s) => Number(s.number) === 0), disabled: seasonZeroLocked(bloqueos) }}
+                                disabled={seasonZeroLocked(bloqueos)}
                                 onPress={() => setSeasons(toggleSeasonZero(seasons))}
                                 style={[styles.zeroToggle, { backgroundColor: seasons.some((s) => Number(s.number) === 0) ? theme.soft : theme.raised, borderColor: seasons.some((s) => Number(s.number) === 0) ? theme.accent : theme.lineStrong }]}
                             >
-                                <Text style={[styles.zeroToggleText, { color: seasons.some((s) => Number(s.number) === 0) ? theme.accent : theme.ink }]}>
-                                    {seasons.some((s) => Number(s.number) === 0) ? '✓ ' : ''}Temporada 0 (especiales)
+                                <Text style={[styles.zeroToggleText, { color: seasonZeroLocked(bloqueos) ? theme.muted : seasons.some((s) => Number(s.number) === 0) ? theme.accent : theme.ink }]}>
+                                    {seasons.some((s) => Number(s.number) === 0) ? '✓ ' : ''}Temporada 0 (especiales){seasonZeroLocked(bloqueos) ? ' · Vista' : ''}
                                 </Text>
                             </TouchableOpacity>
-                            {seasons.map((s, idx) => (
-                                <View key={`t-${s.number}`} style={styles.seasonRow}>
-                                    <Text style={{ color: theme.ink, width: 30 }}>T{s.number}</Text>
-                                    <TextInput
-                                        placeholder="Caps"
-                                        keyboardType="numeric"
-                                        style={[styles.inputSeason, { color: theme.ink, backgroundColor: theme.raised, borderColor: theme.lineStrong }]}
-                                        placeholderTextColor={theme.muted}
-                                        value={s.episodes}
-                                        onChangeText={(val) => updateSeasonEpisodes(idx, val)}
-                                    />
-                                    <TouchableOpacity
-                                        accessibilityRole="switch"
-                                        accessibilityState={{ checked: !!s.zero }}
-                                        accessibilityLabel={`Capítulo 0 de la temporada ${s.number}`}
-                                        onPress={() => setSeasons(toggleEpisodeZero(seasons, Number(s.number)))}
-                                        style={[styles.zeroChip, { backgroundColor: s.zero ? theme.accent : theme.raised, borderColor: s.zero ? theme.accent : theme.lineStrong }]}
-                                    >
-                                        <Text style={[styles.zeroChipText, { color: s.zero ? theme.onAccent : theme.ink }]} numberOfLines={1}>Capítulo 0</Text>
-                                    </TouchableOpacity>
-                                </View>
-                            ))}
+                            {seasons.map((s, idx) => {
+                                // Corrección O17 (H21–H23): anteriores al puntero «Vista» (sin teclado); la del
+                                // puntero con su mínimo; las posteriores y nuevas, libres.
+                                const edicion = seasonEditState(bloqueos, s.number);
+                                const ceroBloqueado = episodeZeroLocked(bloqueos, s.number);
+                                return (
+                                    <View key={`t-${s.number}`} style={styles.seasonRow}>
+                                        <Text style={{ color: theme.ink, width: 30 }}>T{s.number}</Text>
+                                        <TextInput
+                                            placeholder="Caps"
+                                            keyboardType="numeric"
+                                            editable={edicion.estado !== 'vista'}
+                                            style={[styles.inputSeason, { color: edicion.estado === 'vista' ? theme.muted : theme.ink, backgroundColor: theme.raised, borderColor: theme.lineStrong }]}
+                                            placeholderTextColor={theme.muted}
+                                            value={s.episodes}
+                                            onChangeText={(val) => updateSeasonEpisodes(idx, val)}
+                                        />
+                                        <TouchableOpacity
+                                            accessibilityRole="switch"
+                                            accessibilityState={{ checked: !!s.zero, disabled: ceroBloqueado }}
+                                            accessibilityLabel={`Capítulo 0 de la temporada ${s.number}`}
+                                            disabled={ceroBloqueado}
+                                            onPress={() => setSeasons(toggleEpisodeZero(seasons, Number(s.number)))}
+                                            style={[styles.zeroChip, { backgroundColor: s.zero && !ceroBloqueado ? theme.accent : theme.raised, borderColor: s.zero && !ceroBloqueado ? theme.accent : theme.lineStrong }]}
+                                        >
+                                            <Text style={[styles.zeroChipText, { color: ceroBloqueado ? theme.muted : s.zero ? theme.onAccent : theme.ink }]} numberOfLines={1}>{s.zero && ceroBloqueado ? '✓ ' : ''}Capítulo 0</Text>
+                                        </TouchableOpacity>
+                                        {edicion.estado === 'vista' ? (
+                                            <Text style={[styles.seasonMark, { color: theme.muted }]} numberOfLines={1}>Vista</Text>
+                                        ) : edicion.estado === 'minimo' ? (
+                                            <Text style={[styles.seasonMark, { color: theme.muted }]} numberOfLines={1}>mín. {Math.max(1, edicion.minimo)}</Text>
+                                        ) : null}
+                                    </View>
+                                );
+                            })}
                             <View style={{ flexDirection: 'row', gap: 10 }}>
                                 <TouchableOpacity onPress={handleAddSeason} style={[styles.smallButton, { backgroundColor: theme.accent }]}><Text style={{ color: theme.onAccent }}>+ Temporada</Text></TouchableOpacity>
-                                <TouchableOpacity onPress={handleRemoveSeason} style={[styles.smallButton, { backgroundColor: theme.danger }]}><Text style={{ color: theme.onDanger }}>- Temporada</Text></TouchableOpacity>
+                                <TouchableOpacity
+                                    onPress={() => (canRemoveLastSeason(bloqueos, seasons) ? handleRemoveSeason() : informar('Aviso', 'No puedes cambiar temporadas que ya viste.'))}
+                                    style={[styles.smallButton, { backgroundColor: theme.danger }]}
+                                ><Text style={{ color: theme.onDanger }}>- Temporada</Text></TouchableOpacity>
                             </View>
 
                             {/* 7.6a (H2, H4): el punto de inicio, en un panel dentro de este formulario (sin teclado). */}
@@ -1022,6 +1048,8 @@ const styles = StyleSheet.create({
     zeroToggleText: { fontFamily: FONT.semibold, fontSize: 14 },
     zeroChip: { minHeight: 40, borderWidth: 1, borderRadius: RADIUS.sm, paddingHorizontal: 10, justifyContent: 'center', flexShrink: 0 },
     zeroChipText: { fontFamily: FONT.semibold, fontSize: 13 },
+    // Corrección O17: «Vista» / «mín. N» al final de la fila de una temporada.
+    seasonMark: { fontFamily: FONT.medium, fontSize: 12, flexShrink: 0 },
     gridItemBefore: { opacity: 0.45 },
     modalButtons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 20 },
     modalButton: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: RADIUS.sm },

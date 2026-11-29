@@ -342,7 +342,10 @@ seccion('5. Formulario: validación, guardado, filas (P6), handleSave real y H4 
     tabla('H4 / P8 con handleSave real (editar)', [
         { caso: 'sin vistos: el inicio pasa a T1C0 (puntero e inicial)', esperado: { alertas: [], puntero: 'T1C0', inicial: 'T1C0' }, obtenido: { alertas: e1, puntero: lbl({ season: sinVistos.current_season, episode: sinVistos.current_episode }), inicial: lbl({ season: sinVistos.initial_season, episode: sinVistos.initial_episode }) } },
         { caso: 'con vistos: el formulario no mueve puntero ni inicio', esperado: { alertas: [], puntero: 'T1C1', inicial: 'T1C0' }, obtenido: { alertas: e2, puntero: lbl({ season: conVistos.current_season, episode: conVistos.current_episode }), inicial: lbl({ season: conVistos.initial_season, episode: conVistos.initial_episode }) } },
-        { caso: 'con vistos: quitar el C0 donde empieza → inicioBloqueado', esperado: ['La serie empieza en T1 · C0 y ya tiene vistos: no puedes quitar ese capítulo.'], obtenido: e3 },
+        // Corrección O17 de la 7.6b (H21, P3): el C0 de la temporada del puntero está bloqueado y su
+        // código (temporadaVista) va antes que los de la 7.6a; antes daba inicioBloqueado («La serie
+        // empieza en T1 · C0 y ya tiene vistos: no puedes quitar ese capítulo.»). Sigue sin guardarse.
+        { caso: 'con vistos: quitar el C0 donde empieza → temporadaVista (corrección O17; antes inicioBloqueado)', esperado: ['No puedes cambiar temporadas que ya viste.'], obtenido: e3 },
     ]);
 }
 

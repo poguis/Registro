@@ -1,6 +1,7 @@
 import { getAbsoluteEpisodeCount, getLocalDateString } from '../services/backlogUtils';
 import { currentRound, episodesInRange, isBefore, nextEpisode, pointerOf, statusAfterUnmark, watchedCount, type EpisodeRef } from './queue';
 import { defaultStart, isValidEpisode, startLocked, startOf, structureFromRows } from './start';
+import { checkStructureLocks, structureLocks, type StructureLocks } from './structureLocks';
 // 7.6a: las funciones del punto de inicio también se exponen aquí (las pantallas de detalle importan
 // este módulo y los arneses de prueba ya lo inyectan entero).
 export {
@@ -10,6 +11,10 @@ export {
 export {
     canResume, decideContinue, defaultRewatchStart, decideRewatch, resumePlacement, canUnmarkFromRegistry,
 } from './resume';
+// Corrección O17 de la 7.6b (H20–H23): bloqueos de la estructura de una serie con vistos.
+export {
+    structureLocks, seasonEditState, episodeZeroLocked, seasonZeroLocked, canRemoveLastSeason, checkStructureLocks,
+} from './structureLocks';
 
 // Decisiones puras del detalle de una categoría, compartidas por SeriesDetailScreen (video) y
 // ReadingDetailScreen (lectura). Sin React, SQLite, Alert ni db; la fecha entra como parámetro.
@@ -45,7 +50,7 @@ export function reorderActive(filtered: Row[], index: number, direction: 'up' | 
     return newList;
 }
 
-export type SeriesFormError = 'nombre' | 'temporadaVacia' | 'unidades' | 'inicioInexistente' | 'inicioBloqueado' | 'punteroInexistente';
+export type SeriesFormError = 'nombre' | 'temporadaVista' | 'temporadaMinimo' | 'temporadaVacia' | 'unidades' | 'inicioInexistente' | 'inicioBloqueado' | 'punteroInexistente';
 
 // Validación del formulario de serie/obra. La pantalla traduce el código a su texto (con `ref`,
 // el capítulo en cuestión, cuando lo hay).
@@ -57,12 +62,18 @@ export type SeriesFormError = 'nombre' | 'temporadaVacia' | 'unidades' | 'inicio
 // inicio no se cambia, pero la estructura no puede dejar fuera el inicio guardado
 // ('inicioBloqueado') ni el puntero ('punteroInexistente'). Reemplaza la validación de «Progreso
 // Actual» (numeros / temporadaRango / capituloRango), que solo valía con estado Mirando.
+// Corrección O17 (H21–H23): con `locks` (la serie guardada tiene vistos), antes que todo lo demás
+// salvo el nombre: 'temporadaVista' (una temporada ya vista cambió) y 'temporadaMinimo' (la temporada
+// del puntero por debajo del capítulo del puntero; va antes de 'temporadaVacia' para que un campo
+// vaciado muestre el mínimo). Los códigos de la 7.6a quedan como defensa ante datos raros.
 export function validateSeriesForm(form: {
     name: string; seasons: Row[]; status: string; currentSeason: any; currentEpisode: any;
-    startLocked?: boolean; start?: EpisodeRef | null; pointer?: EpisodeRef | null;
+    startLocked?: boolean; start?: EpisodeRef | null; pointer?: EpisodeRef | null; locks?: StructureLocks | null;
 }): { error: SeriesFormError; ref?: EpisodeRef } | { validSeasons: Row[] } {
     const { name, seasons, currentSeason, currentEpisode } = form;
     if (!name.trim()) return { error: 'nombre' };
+    const bloqueo = checkStructureLocks(form.locks || null, seasons);
+    if (bloqueo) return bloqueo;
     if (seasons.some((s) => !(parseInt(s.episodes) >= 1))) return { error: 'temporadaVacia' };
     const validSeasons = seasons.filter((s) => parseInt(s.episodes) > 0);
     if (!validSeasons.some((s) => Number(s.number) >= 1)) return { error: 'unidades' };
@@ -79,10 +90,13 @@ export function validateSeriesForm(form: {
 
 // Contexto del punto de inicio para el formulario (7.6a, H4): al crear (sin serie) se puede elegir;
 // al editar, solo si la serie no tiene vistos. Con vistos se validan el inicio y el puntero guardados.
-export function formStartContext(editingSeries: Row | null | undefined): { startLocked: boolean; start: EpisodeRef | null; pointer: EpisodeRef | null } {
-    if (!editingSeries) return { startLocked: false, start: null, pointer: null };
+// Corrección O17: `locks` = los bloqueos de la estructura de la serie guardada (null al crear o sin
+// vistos); handleSave los pasa a validateSeriesForm con el mismo `...ctx` y el JSX los usa para
+// los campos, las chips y «− Temporada» (sin estado nuevo).
+export function formStartContext(editingSeries: Row | null | undefined): { startLocked: boolean; start: EpisodeRef | null; pointer: EpisodeRef | null; locks: StructureLocks | null } {
+    if (!editingSeries) return { startLocked: false, start: null, pointer: null, locks: null };
     const locked = startLocked(editingSeries);
-    return { startLocked: locked, start: locked ? startOf(editingSeries) : null, pointer: locked ? pointerOf(editingSeries) : null };
+    return { startLocked: locked, start: locked ? startOf(editingSeries) : null, pointer: locked ? pointerOf(editingSeries) : null, locks: structureLocks(editingSeries) };
 }
 
 // Panel «Empieza en» al cambiar las temporadas del formulario (7.6a; desvío de H2: sin un estado
