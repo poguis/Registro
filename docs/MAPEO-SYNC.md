@@ -1,6 +1,6 @@
 # Mapeo de sincronización SQLite ↔ Postgres
 
-Referencia para el mapeador de la Fase 4. Esquema local: `src/data/db/migration2.ts` (tablas de dominio) + `migration3.ts` (`users`) + `migration4.ts` (estado de sync) + `migration5.ts` (elimina las `legacy_*`, sin tocar estas tablas) + `migration6.ts` (Fase 7.4b: `entertainment_quotas_history.frequency`) + `migration7.ts` (Fase 7.5: `series.backlog_id`, `backlog.subtype`) + `migration8.ts` (Fase 7.5b1: tabla `backlog_tags`, `backlog.tags`); `user_version` actual 8. Esquema del servidor: `supabase/migrations/` (Fase 2; desde la 7.5b1, 7 archivos: `20261121000100_frecuencia_cuotas.sql` de la 7.4b, `20261122000100_vinculo_pendiente.sql` de la 7.5 y `20261124000100_etiquetas.sql` de la 7.5b1).
+Referencia para el mapeador de la Fase 4. Esquema local: `src/data/db/migration2.ts` (tablas de dominio) + `migration3.ts` (`users`) + `migration4.ts` (estado de sync) + `migration5.ts` (elimina las `legacy_*`, sin tocar estas tablas) + `migration6.ts` (Fase 7.4b: `entertainment_quotas_history.frequency`) + `migration7.ts` (Fase 7.5: `series.backlog_id`, `backlog.subtype`) + `migration8.ts` (Fase 7.5b1: tabla `backlog_tags`, `backlog.tags`) + `migration9.ts` (Fase 7.6a: `seasons.has_episode_zero`); `user_version` actual 9. Esquema del servidor: `supabase/migrations/` (Fase 2; desde la 7.6a, 8 archivos: `20261121000100_frecuencia_cuotas.sql` de la 7.4b, `20261122000100_vinculo_pendiente.sql` de la 7.5, `20261124000100_etiquetas.sql` de la 7.5b1 y `20261128000100_capitulo_cero.sql` de la 7.6a).
 
 Las reglas están implementadas en **`src/sync/mapping.ts`** (único lugar: lo usan el motor de sync, los repositorios para redondear dinero y los scripts de prueba). El motor está en `src/sync/` (ver "Motor de sincronización" al final). `scripts/probar-fase2.mjs` y `scripts/probar-fase4.mjs` lo ejercitan contra un Postgres local (PGlite).
 
@@ -122,7 +122,10 @@ Es padre: `unique(id, user_id)`.
 |---|---|---|---|
 | series_id | TEXT NOT NULL | uuid not null | FK compuesta → series |
 | season_number | INTEGER NOT NULL | integer not null | `unique(series_id, season_number)` en los dos lados |
-| episode_count | INTEGER DEFAULT 0 | integer default 0 | |
+| episode_count | INTEGER DEFAULT 0 | integer default 0 | Capítulos 1..N (sin contar el capítulo 0) |
+| has_episode_zero | INTEGER NOT NULL DEFAULT 0 (migración local 9) | integer not null default 0, CHECK `in (0, 1)` (`20261128000100_capitulo_cero.sql`) | Fase 7.6a, tipo `flag` del mapeo: 1 = la temporada empieza en el capítulo 0 (tiene N + 1). NULL o ausente → 0 en el push (nunca sube NULL); en el pull, 1 / `true` → 1 y lo demás → 0. Un valor local distinto de 0/1 es un error de mapeo (fila bloqueada) |
+
+La **temporada 0** (Fase 7.6a) es una fila más con `season_number = 0`: no necesita esquema. Los historiales guardan `season_number` 0 y `episode_number` 0 tal cual (no había CHECK que lo impidiera en ningún lado).
 
 ### watch_history / reading_history
 | Columna | SQLite | Postgres | Notas |
@@ -191,6 +194,10 @@ Una columna sincronizada nueva se agrega primero en Supabase y después en la ap
 - **App nueva contra un servidor sin la columna:** cada push de la tabla falla (PostgREST: PGRST204, HTTP 400; PGlite: 42703) y la entrada queda **bloqueada** con su motivo; las demás tablas suben. Tras aplicar el SQL, "Reintentar" (`unblockAll`) la sube.
 - Por eso el orden es siempre **SQL → APK**. Lo prueba `scripts/probar-fase7-4b.mjs` con PGlite y el código real de las dos versiones (la vieja, `git archive 47f358c`).
 - `comparar-sync` normaliza con `toRemote` sobre `SELECT *`: en una BD sin la columna (`user_version` 5) cuenta como NULL, así que un respaldo de antes y uno de después de la migración con los mismos datos son idénticos.
+- **Fase 7.6a (`seasons.has_episode_zero`, NOT NULL DEFAULT 0):** probado en `scripts/probar-fase7-6a.mjs` con la app 1.4.7 (`008e91b`):
+  - **a)** La 1.4.7 contra el servidor con la columna: su pull la ignora; su push no la manda, así que el servidor pone DEFAULT 0 al insertar y la **conserva** al actualizar (una temporada con C0 editada en la 1.4.7 sigue con C0).
+  - **b)** La 1.4.8 contra un servidor sin la columna: toda fila de `seasons` se bloquea (el push siempre manda la columna); lo demás sube. El pull nunca pisa la marca local (una fila remota sin la columna no la trae). Tras el SQL, "Reintentar" sube lo bloqueado y converge.
+  - `comparar-sync`: el tipo `flag` normaliza la columna ausente de una BD v8 a 0, así que una v8 y la misma migrada a v9 son idénticas.
 - **Fase 7.5b1 (tabla `backlog_tags` y `backlog.tags`):** una TABLA nueva, probado en `scripts/probar-fase7-5b1.mjs` con la app 1.4.1 (`1f1eec8`):
   - **a)** La 1.4.1 contra el servidor con la migración: no conoce `backlog_tags` (no está en su `TABLES`), su pull de `backlog` ignora `tags` y su push la conserva.
   - **b)** La 1.4.2 contra un servidor sin la migración: las filas de `backlog` (columna `tags`: 42703 / PGRST204) y de `backlog_tags` (tabla inexistente: 42P01 / PGRST205) quedan bloqueadas; las demás tablas suben y bajan, pero el pull de `backlog_tags` (la última de `TABLES`) falla y el ciclo termina `offline` con `last_error` (el indicador dice "Sin conexión" aunque haya red, con los errores aparte). No se pierde nada (el pull nunca pone NULL sobre `tags`); tras el SQL, el siguiente ciclo baja la tabla solo y "Reintentar" sube lo bloqueado. `verificar-fase5.sql`, `verificar-fase2.sql` y `auditar-fase6.sql` nombran `backlog_tags`: corren DESPUÉS del SQL.

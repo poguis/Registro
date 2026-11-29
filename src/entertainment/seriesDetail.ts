@@ -1,5 +1,11 @@
 import { getAbsoluteEpisodeCount, getLocalDateString } from '../services/backlogUtils';
-import { currentRound, episodesInRange, isBefore, nextEpisode, statusAfterUnmark, watchedCount, type EpisodeRef } from './queue';
+import { currentRound, episodesInRange, isBefore, nextEpisode, pointerOf, statusAfterUnmark, watchedCount, type EpisodeRef } from './queue';
+import { defaultStart, isValidEpisode, startLocked, startOf, structureFromRows } from './start';
+// 7.6a: las funciones del punto de inicio también se exponen aquí (las pantallas de detalle importan
+// este módulo y los arneses de prueba ya lo inyectan entero).
+export {
+    structureFromRows, isValidEpisode, defaultStart, startOf, isBeforeStart, startLocked, chapterNumbers, chapterCellState, progressFromStart,
+} from './start';
 
 // Decisiones puras del detalle de una categoría, compartidas por SeriesDetailScreen (video) y
 // ReadingDetailScreen (lectura). Sin React, SQLite, Alert ni db; la fecha entra como parámetro.
@@ -35,28 +41,66 @@ export function reorderActive(filtered: Row[], index: number, direction: 'up' | 
     return newList;
 }
 
-export type SeriesFormError = 'nombre' | 'temporadaVacia' | 'unidades' | 'numeros' | 'temporadaRango' | 'capituloRango';
+export type SeriesFormError = 'nombre' | 'temporadaVacia' | 'unidades' | 'inicioInexistente' | 'inicioBloqueado' | 'punteroInexistente';
 
-// Validación del formulario de serie/obra. La pantalla traduce el código a su texto.
+// Validación del formulario de serie/obra. La pantalla traduce el código a su texto (con `ref`,
+// el capítulo en cuestión, cuando lo hay).
 // O4 (7.4a): cada temporada/parte necesita al menos 1 capítulo/tomo (una fila vacía, 0 o no
-// numérica se rechaza); 'unidades' queda para una lista sin filas.
-export function validateSeriesForm(form: { name: string; seasons: Row[]; status: string; currentSeason: any; currentEpisode: any }):
-    { error: SeriesFormError } | { validSeasons: Row[] } {
-    const { name, seasons, status, currentSeason, currentEpisode } = form;
+// numérica se rechaza), también la T0 (7.6a: no hay temporadas con solo el capítulo 0); 'unidades'
+// queda para una lista sin temporadas numeradas.
+// 7.6a (H2, H4): currentSeason / currentEpisode son el punto de inicio elegido en el panel
+// «Empieza en». Sin vistos tiene que existir en la estructura ('inicioInexistente'); con vistos el
+// inicio no se cambia, pero la estructura no puede dejar fuera el inicio guardado
+// ('inicioBloqueado') ni el puntero ('punteroInexistente'). Reemplaza la validación de «Progreso
+// Actual» (numeros / temporadaRango / capituloRango), que solo valía con estado Mirando.
+export function validateSeriesForm(form: {
+    name: string; seasons: Row[]; status: string; currentSeason: any; currentEpisode: any;
+    startLocked?: boolean; start?: EpisodeRef | null; pointer?: EpisodeRef | null;
+}): { error: SeriesFormError; ref?: EpisodeRef } | { validSeasons: Row[] } {
+    const { name, seasons, currentSeason, currentEpisode } = form;
     if (!name.trim()) return { error: 'nombre' };
     if (seasons.some((s) => !(parseInt(s.episodes) >= 1))) return { error: 'temporadaVacia' };
     const validSeasons = seasons.filter((s) => parseInt(s.episodes) > 0);
-    if (validSeasons.length === 0) return { error: 'unidades' };
-    if (status === 'Mirando') {
-        const seasonNum = parseInt(currentSeason);
-        const episodeNum = parseInt(currentEpisode);
-        if (isNaN(seasonNum) || isNaN(episodeNum)) return { error: 'numeros' };
-        if (seasonNum < 1 || seasonNum > validSeasons.length) return { error: 'temporadaRango' };
-        const maxEpisodes = parseInt(validSeasons[seasonNum - 1].episodes);
-        if (episodeNum < 1 || episodeNum > maxEpisodes) return { error: 'capituloRango' };
+    if (!validSeasons.some((s) => Number(s.number) >= 1)) return { error: 'unidades' };
+    const structure = structureFromRows(validSeasons);
+    if (!form.startLocked) {
+        const start = { season: parseInt(currentSeason), episode: parseInt(currentEpisode) };
+        if (!isValidEpisode(structure, start)) return { error: 'inicioInexistente', ref: start };
+    } else {
+        if (form.start && !isValidEpisode(structure, form.start)) return { error: 'inicioBloqueado', ref: form.start };
+        if (form.pointer && !isValidEpisode(structure, form.pointer)) return { error: 'punteroInexistente', ref: form.pointer };
     }
     return { validSeasons };
 }
+
+// Contexto del punto de inicio para el formulario (7.6a, H4): al crear (sin serie) se puede elegir;
+// al editar, solo si la serie no tiene vistos. Con vistos se validan el inicio y el puntero guardados.
+export function formStartContext(editingSeries: Row | null | undefined): { startLocked: boolean; start: EpisodeRef | null; pointer: EpisodeRef | null } {
+    if (!editingSeries) return { startLocked: false, start: null, pointer: null };
+    const locked = startLocked(editingSeries);
+    return { startLocked: locked, start: locked ? startOf(editingSeries) : null, pointer: locked ? pointerOf(editingSeries) : null };
+}
+
+// Panel «Empieza en» al cambiar las temporadas del formulario (7.6a; desvío de H2: sin un estado
+// "inicio elegido", para no sumar un setter a las funciones que extraen los arneses de prueba):
+//   - inicio libre (sin vistos): si el inicio elegido deja de existir (se quitó la T0, el capítulo 0
+//     o capítulos), pasa al inicio por defecto (T1 C1); si sigue existiendo, no cambia (también si
+//     el usuario lo eligió);
+//   - inicio bloqueado (con vistos, H4): nunca cambia; quitar su temporada o capítulo da
+//     'inicioBloqueado' al guardar;
+//   - sin ninguna temporada con capítulos no hay inicio por defecto: no cambia, y handleSave valida
+//     'inicioInexistente' como defensa.
+// Devuelve el inicio nuevo o null (sin cambios).
+export function startAfterStructureChange(rows: Row[], current: { season: any; episode: any }, locked: boolean): EpisodeRef | null {
+    if (locked) return null;
+    const structure = structureFromRows(rows);
+    if (isValidEpisode(structure, { season: Number(current.season), episode: Number(current.episode) })) return null;
+    return defaultStart(structure);
+}
+
+// Etiqueta de un capítulo para los textos de la pantalla (7.6a): «T1 · C1» o «Parte 1 · Tomo 1».
+export const episodeLabel = (ref: EpisodeRef, reading = false): string =>
+    (reading ? `Parte ${ref.season} · Tomo ${ref.episode}` : `T${ref.season} · C${ref.episode}`);
 
 // Límite de series activas de la categoría (O1): un entero ≥ 1. NULL, 0 o un valor no válido
 // (categorías viejas) = sin límite hasta que se edite la categoría.
@@ -85,9 +129,12 @@ export function canAddSeries(originalList: Row[], category: Row): { ok: true } |
 // Datos a guardar. Al crear (no al editar) agrega sort_order (activas + 1; el repositorio usa
 // MAX + 1, R9) e interleave_offset = ciclo actual: la serie nueva (0 vistos) entra al final de
 // la vuelta en curso (C2).
+// 7.6a (H2–H4): sin vistos, el puntero y el inicio de la vuelta (initial_*) quedan en el punto de
+// inicio elegido; con vistos (`startLocked`) no se escriben ni el puntero (se mueve con la grilla) ni
+// el inicio. Cada temporada lleva su marca de capítulo 0.
 export function buildSeriesSave(args: {
     category: Row; name: string; description: string; status: string; currentSeason: any; currentEpisode: any;
-    validSeasons: Row[]; isEditing: boolean; originalList: Row[];
+    validSeasons: Row[]; isEditing: boolean; originalList: Row[]; startLocked?: boolean;
 }): { seriesData: Row; seasonsData: Row[] } {
     const { category, name, description, status, currentSeason, currentEpisode, validSeasons, isEditing, originalList } = args;
     const seriesData: Row = {
@@ -95,13 +142,18 @@ export function buildSeriesSave(args: {
         name,
         description,
         status,
-        current_season: parseInt(currentSeason),
-        current_episode: parseInt(currentEpisode),
         total_seasons: validSeasons.length,
     };
+    if (!args.startLocked) {
+        seriesData.current_season = parseInt(currentSeason);
+        seriesData.current_episode = parseInt(currentEpisode);
+        seriesData.initial_season = seriesData.current_season;
+        seriesData.initial_episode = seriesData.current_episode;
+    }
     const seasonsData = validSeasons.map((s) => ({
-        season_number: s.number,
+        season_number: Number(s.number),
         episode_count: parseInt(s.episodes),
+        has_episode_zero: s.zero ? 1 : 0,
     }));
     if (!isEditing) {
         seriesData.sort_order = originalList.filter(isActive).length + 1;
@@ -110,14 +162,32 @@ export function buildSeriesSave(args: {
     return { seriesData, seasonsData };
 }
 
-// Filas de temporadas del formulario (numeradas desde 1).
-export const appendSeasonRow = (seasons: Row[]): Row[] => [...seasons, { number: seasons.length + 1, episodes: '' }];
-// null = no se puede quitar (debe quedar al menos una).
-export const removeSeasonRow = (seasons: Row[]): Row[] | null => (seasons.length > 1 ? seasons.slice(0, -1) : null);
+// Filas de temporadas del formulario: { number, episodes, zero }, numeradas desde 1; la temporada 0
+// (7.6a, «Temporada 0 (especiales)») es una fila number 0 que va siempre primera. La nueva toma el
+// número siguiente al más alto (sin T0, igual que antes: largo + 1).
+export const appendSeasonRow = (seasons: Row[]): Row[] =>
+    [...seasons, { number: seasons.reduce((m, s) => Math.max(m, Number(s.number) || 0), 0) + 1, episodes: '' }];
+// Quita la última temporada numerada (nunca la T0, que se quita con su opción, P6). null = no se
+// puede quitar (debe quedar al menos una numerada).
+export function removeSeasonRow(seasons: Row[]): Row[] | null {
+    if (seasons.filter((s) => Number(s.number) >= 1).length <= 1) return null;
+    let idx = -1;
+    seasons.forEach((s, i) => { if (Number(s.number) >= 1) idx = i; });
+    return seasons.filter((_, i) => i !== idx);
+}
+// «Temporada 0 (especiales)»: la agrega primera (vacía) o la quita.
+export const toggleSeasonZero = (seasons: Row[]): Row[] =>
+    (seasons.some((s) => Number(s.number) === 0)
+        ? seasons.filter((s) => Number(s.number) !== 0)
+        : [{ number: 0, episodes: '', zero: false }, ...seasons]);
+// «Capítulo 0» de una temporada (por número).
+export const toggleEpisodeZero = (seasons: Row[], number: number): Row[] =>
+    seasons.map((s) => (Number(s.number) === number ? { ...s, zero: !s.zero } : s));
 
 export type ChapterTapPlan =
     | { kind: 'forward'; episodes: EpisodeRef[]; pointer: EpisodeRef; isFinal: boolean; status: string }
     | { kind: 'backward'; episodes: EpisodeRef[]; pointer: EpisodeRef; status: string }
+    | { kind: 'antes'; start: EpisodeRef }
     | { kind: 'none' };
 
 // Toque en la grilla de progreso (R7). "Siguiente" = el primer capítulo NO visto: el puntero en
@@ -126,11 +196,16 @@ export type ChapterTapPlan =
 // tocado (ambos incluidos); si el tocado es el último, la pantalla pregunta En espera /
 // Terminado y el puntero queda en él. Tocar uno anterior desmarca desde el tocado hasta el
 // anterior al siguiente; el puntero queda en el tocado y una serie cerrada vuelve a Mirando.
+// 7.6a (H3): tocar un capítulo anterior al inicio de la vuelta no cambia nada ('antes', la pantalla
+// avisa); por eso desmarcar nunca pasa del inicio (protege las filas de vueltas anteriores, 7.6b).
 export function planChapterTap(series: Row, sNum: number, eNum: number): ChapterTapPlan {
-    const pointer: EpisodeRef = { season: series.current_season || 1, episode: series.current_episode || 1 };
+    const start = startOf(series);
+    const tapped: EpisodeRef = { season: sNum, episode: eNum };
+    if (isBefore(tapped, start)) return { kind: 'antes', start };
+    const p = pointerOf(series);
+    const pointer: EpisodeRef = isBefore(p, start) ? start : p;
     const closed = isClosed(series.status);
     const next: EpisodeRef | null = closed ? nextEpisode(series, pointer.season, pointer.episode) : pointer;
-    const tapped: EpisodeRef = { season: sNum, episode: eNum };
     if (next && !isBefore(tapped, next)) {
         const episodes = episodesInRange(series, next, tapped);
         if (episodes.length === 0) return { kind: 'none' };
@@ -147,9 +222,11 @@ export function planChapterTap(series: Row, sNum: number, eNum: number): Chapter
 }
 
 // Valor que "Reiniciar" sigue escribiendo en cycle_offset (columna que ya no cuenta, 7.4a).
+// 7.6a: el inicio es el de la vuelta actual (initial_* reales, también T0 / C0).
 export function restartWatchedCount(series: Row): number {
+    const start = startOf(series);
     const currentAbsolute = getAbsoluteEpisodeCount(series, series.current_season, series.current_episode);
-    const initialAbsolute = getAbsoluteEpisodeCount(series, series.initial_season || 1, series.initial_episode || 1);
+    const initialAbsolute = getAbsoluteEpisodeCount(series, start.season, start.episode);
     let watchedInThisCycle = Math.max(0, currentAbsolute - initialAbsolute);
     if (series.status === 'Terminado') watchedInThisCycle += 1;
     return watchedInThisCycle;

@@ -172,7 +172,8 @@ export const normalizeSeriesStatus = (status: string): string => {
     return s;
 };
 
-type SeasonInput = { season_number: number; episode_count: number };
+// has_episode_zero (Fase 7.6a): 1 = la temporada tiene capítulo 0. La temporada 0 es season_number 0.
+type SeasonInput = { season_number: number; episode_count: number; has_episode_zero?: number };
 
 // Fase 7.5: linked_title_alive = 1 si la serie está vinculada y su título de Pendiente ya está vivo en
 // el celular (un título que todavía no llegó por la sync no cuenta: la serie se ve sin vínculo).
@@ -198,18 +199,19 @@ async function upsertSeasons(userId: string, seriesId: string, seasonsData: Seas
     const incoming = new Set<number>();
     for (const season of seasonsData || []) {
         incoming.add(season.season_number);
+        const zero = season.has_episode_zero ? 1 : 0;
         const existing = await db().getFirstAsync<Row>(
-            'SELECT id, episode_count, deleted_at FROM seasons WHERE series_id = ? AND season_number = ?',
+            'SELECT id, episode_count, has_episode_zero, deleted_at FROM seasons WHERE series_id = ? AND season_number = ?',
             [seriesId, season.season_number]
         );
         if (!existing) {
             await insertRow('seasons', userId, {
-                series_id: seriesId, season_number: season.season_number, episode_count: season.episode_count,
+                series_id: seriesId, season_number: season.season_number, episode_count: season.episode_count, has_episode_zero: zero,
             });
         } else if (existing.deleted_at) {
-            await reviveRow('seasons', existing.id, { episode_count: season.episode_count });
-        } else if (existing.episode_count !== season.episode_count) {
-            await updateRow('seasons', existing.id, { episode_count: season.episode_count });
+            await reviveRow('seasons', existing.id, { episode_count: season.episode_count, has_episode_zero: zero });
+        } else if (existing.episode_count !== season.episode_count || (existing.has_episode_zero ? 1 : 0) !== zero) {
+            await updateRow('seasons', existing.id, { episode_count: season.episode_count, has_episode_zero: zero });
         }
     }
     const alive = await db().getAllAsync<Row>(
@@ -275,6 +277,9 @@ export async function updateSeriesWithSeasons(seriesId: string, seriesData: Row,
     if (seriesData.status) values.status = normalizeSeriesStatus(seriesData.status);
     if (seriesData.current_season !== undefined) values.current_season = seriesData.current_season;
     if (seriesData.current_episode !== undefined) values.current_episode = seriesData.current_episode;
+    // Fase 7.6a (H4): el inicio de la vuelta solo llega cuando la serie no tiene vistos.
+    if (seriesData.initial_season !== undefined) values.initial_season = seriesData.initial_season;
+    if (seriesData.initial_episode !== undefined) values.initial_episode = seriesData.initial_episode;
     await updateSeriesRow(seriesId, values);
     if (current.backlog_id && seriesData.name !== current.name) await setLinkedBacklogTitle(current.backlog_id, seriesData.name);
     await upsertSeasons(current.user_id, seriesId, seasonsData);
@@ -322,17 +327,18 @@ export async function unmarkEpisodes(
 }
 
 // Reinicia la serie: cycle_offset se escribe como valor ABSOLUTO (idempotente ante reintentos).
-// Desde la 7.4a cycle_offset ya no cuenta (los vistos salen del historial).
+// Desde la 7.4a cycle_offset ya no cuenta (los vistos salen del historial). Fase 7.6a (H10): vuelve al
+// inicio de la vuelta actual (initial_*), no a T1 C1; NULL se toma como 1, como siempre.
 export async function restartSeries(seriesId: string, totalEpisodes: number): Promise<void> {
     const current = await db().getFirstAsync<Row>(
-        'SELECT cycle_offset FROM series WHERE id = ? AND deleted_at IS NULL',
+        'SELECT cycle_offset, initial_season, initial_episode FROM series WHERE id = ? AND deleted_at IS NULL',
         [seriesId]
     );
     if (!current) throw new Error('Serie no encontrada');
     await updateSeriesRow(seriesId, {
         cycle_offset: (current.cycle_offset || 0) + totalEpisodes,
-        current_season: 1,
-        current_episode: 1,
+        current_season: current.initial_season ?? 1,
+        current_episode: current.initial_episode ?? 1,
         status: 'Mirando',
     });
 }

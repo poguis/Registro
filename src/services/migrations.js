@@ -6,6 +6,7 @@ import { migration5 } from '../data/db/migration5';
 import { migration6 } from '../data/db/migration6';
 import { migration7 } from '../data/db/migration7';
 import { migration8 } from '../data/db/migration8';
+import { migration9 } from '../data/db/migration9';
 
 // Migraciones de esquema versionadas con PRAGMA user_version.
 // Reglas: cada migración corre en una transacción exclusiva y sube user_version
@@ -271,6 +272,12 @@ export const MIGRATIONS = [
         description: 'Fase 7.5b1: etiquetas de Pendiente (tabla backlog_tags y columna backlog.tags); solo aditiva, no modifica datos',
         requiresBackup: true,
         up: migration8,
+    },
+    {
+        version: 9,
+        description: 'Fase 7.6a: capítulo 0 por temporada (columna seasons.has_episode_zero, 0/1, DEFAULT 0); solo aditiva, no modifica datos',
+        requiresBackup: true,
+        up: migration9,
     },
 ];
 

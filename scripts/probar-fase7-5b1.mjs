@@ -533,7 +533,9 @@ seccion(`9. Migración 8 sobre una BD v7 de la app 1.4.1 (${REF_VIEJA}); vincula
     const franq = (await dev.svc.db.getFirstAsync("SELECT franchise FROM backlog WHERE title = 'Peli v7'")).franchise;
     tabla('migración 8', [{
         caso: 'v7 con datos → v8',
-        esperado: { uv7: 7, falla: { abre: false, uv: 7, tabla: false, col: false }, migra: { uv: LATEST_VERSION, tabla: true, col: true }, copia: ['pre-migracion-v8'], conteosIguales: true, vaciaTrasMigrar: 0, unique: 1, tagsNulos: 0, outboxSinCambios: true, franquiciaIntacta: 'Marvel', latest: 8 },
+        // 7.6a (cambio declarado): la migración 9 corre detrás de la 8 al abrir, así que también se pide
+        // la copia pre-migracion-v9 y LATEST_VERSION es 9; lo de la migración 8 no cambia.
+        esperado: { uv7: 7, falla: { abre: false, uv: 7, tabla: false, col: false }, migra: { uv: LATEST_VERSION, tabla: true, col: true }, copia: ['pre-migracion-v8', 'pre-migracion-v9'], conteosIguales: true, vaciaTrasMigrar: 0, unique: 1, tagsNulos: 0, outboxSinCambios: true, franquiciaIntacta: 'Marvel', latest: 9 },
         obtenido: { uv7, falla: { abre: abrio, ...leer(falla) }, migra: leer(migra), copia: copias, conteosIguales: !!p8 && Object.keys(p8.before).every((k) => p8.before[k] === p8.after[k]), vaciaTrasMigrar: p8 && p8.after.backlog_tags, unique, tagsNulos: nulos, outboxSinCambios: outboxN >= 0 && outboxN === (await (async () => { const d = new DatabaseSync(v7b, { readOnly: true }); try { return d.prepare('SELECT COUNT(*) n FROM outbox').get().n; } finally { d.close(); } })()), franquiciaIntacta: franq, latest: LATEST_VERSION },
     }]);
     await dev.svc.db.closeAsync();
@@ -552,7 +554,8 @@ seccion(`9. Migración 8 sobre una BD v7 de la app 1.4.1 (${REF_VIEJA}); vincula
         const meta = JSON.parse(readFileSync(bk.json.path, 'utf8')).meta;
         return { ok: res.status === 0 && /Respaldo válido/.test(res.stdout), uv: meta.userVersion };
     };
-    tabla('validar-respaldo', [{ caso: 'respaldos v7 y v8', esperado: [{ ok: true, uv: 7 }, { ok: true, uv: 8 }], obtenido: [await validar(v7b, 'v7'), await validar(migra2, 'v8')] }]);
+    // 7.6a (cambio declarado): la copia migrada queda en la versión vigente (9), no en 8.
+    tabla('validar-respaldo', [{ caso: 'respaldos v7 y v7 migrada a la vigente', esperado: [{ ok: true, uv: 7 }, { ok: true, uv: LATEST_VERSION }], obtenido: [await validar(v7b, 'v7'), await validar(migra2, 'v8')] }]);
     // Vinculación de una cuenta local (sin vincular) que ya tiene etiquetas: backlog_tags pasa al uid.
     const L = await D.newDevice('vincular');
     D.use(L);
@@ -581,7 +584,8 @@ seccion('10. Supabase: migración 7, privilegios, CHECK, UNIQUE, verificar-fase7
 {
     const S = await servidor({ conNueva: false });
     const todasM = readdirSync('supabase/migrations').filter((x) => x.endsWith('.sql')).sort();
-    check('la migración nueva es la última (7.ª) del directorio', todasM.at(-1) === MIGRACION_NUEVA && todasM.length === 7 && S.files.length === 6);
+    // 7.6a (cambio declarado): ya no es la última; sigue siendo la 7.ª (después va la 8.ª de la 7.6a).
+    check('la migración de la 7.5b1 es la 7.ª del directorio', todasM[6] === MIGRACION_NUEVA && todasM.length >= 7 && S.files.length === todasM.length - 1);
     const sqlMig = readFileSync(`supabase/migrations/${MIGRACION_NUEVA}`, 'utf8').replace(/--.*$/gm, '');
     // "on delete cascade" (la FK user_id → auth.users, igual que en las demás tablas) no borra nada.
     const sinCascada = sqlMig.replace(/\bon\s+delete\s+cascade\b/gi, '');

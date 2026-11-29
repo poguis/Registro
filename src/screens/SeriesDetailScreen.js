@@ -14,8 +14,12 @@ import { useTheme, FONT, RADIUS } from '../contexts/ThemeContext';
 import {
     filterSeriesByTab, reorderActive, validateSeriesForm, isActiveLimitReached, canAddSeries, buildSeriesSave, appendSeasonRow, removeSeasonRow,
     planChapterTap, restartWatchedCount, decideTogglePause, categoryPauseDates, seriesWatchedTotal, activeLimit,
+    // Fase 7.6a: punto de inicio (T0 / C0), grilla con los anteriores al inicio atenuados y % desde el inicio.
+    toggleSeasonZero, toggleEpisodeZero, formStartContext, episodeLabel, startAfterStructureChange,
+    structureFromRows, startOf, chapterNumbers, chapterCellState, progressFromStart,
 } from '../entertainment/seriesDetail';
 import { watchedCount } from '../entertainment/queue';
+import PuntoInicio from '../components/PuntoInicio';
 // Fase 7.5: vínculo con Pendiente (alta "De Pendiente" o "Nuevo título"; borrado en los dos lados).
 import { validateNewTitle, SUBTYPE_LABELS, linkedKinds, compatibleBacklogTypes } from '../entertainment/link';
 import PendientePicker from '../components/PendientePicker';
@@ -32,15 +36,16 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
     const [description, setDescription] = useState('');
     const [status, setStatus] = useState('Nueva'); // 'Nueva' | 'Mirando'
 
-    // Season State
-    const [seasons, setSeasons] = useState([{ number: 1, episodes: '' }]); // Array of {number, episodes}
+    // Season State: { number, episodes, zero } (7.6a: zero = «Capítulo 0»; la T0 es la fila number 0)
+    const [seasons, setSeasons] = useState([{ number: 1, episodes: '' }]);
 
     // Progress Grid Modal
     const [progressModalVisible, setProgressModalVisible] = useState(false);
     const [activeSeries, setActiveSeries] = useState(null);
     const [seasonVisibleCounts, setSeasonVisibleCounts] = useState({});
 
-    // Form Progress State (for creation)
+    // Punto de inicio elegido en «Empieza en» (7.6a, H2; antes «Progreso Actual»). Al crear también es
+    // el puntero.
     const [currentSeason, setCurrentSeason] = useState(1);
     const [currentEpisode, setCurrentEpisode] = useState(1);
 
@@ -153,15 +158,29 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
             return;
         }
 
+        // Cuántas celdas se dibujan por temporada (7.6a: con el capítulo 0, son N + 1).
         const initialCounts = {};
         activeSeries.seasons.forEach((season) => {
+            const total = chapterNumbers(season).length;
             const isCurrentSeason = season.season_number === activeSeries.current_season;
             const currentPointer = isCurrentSeason ? (activeSeries.current_episode || 1) : 1;
             const baseVisible = isCurrentSeason ? Math.max(120, currentPointer + 20) : 120;
-            initialCounts[season.season_number] = Math.min(season.episode_count, baseVisible);
+            initialCounts[season.season_number] = Math.min(total, baseVisible);
         });
         setSeasonVisibleCounts(initialCounts);
     }, [activeSeries]);
+
+    // 7.6a: si el inicio elegido deja de existir al cambiar las temporadas (quitar la T0 o el capítulo
+    // 0, menos capítulos), vuelve al inicio por defecto (T1 C1). Con vistos el inicio nunca cambia (H4).
+    useEffect(() => {
+        if (!modalVisible) return;
+        const ctx = formStartContext(isEditing ? originalList.find((s) => s.id === editingSeriesId) : null);
+        const nuevo = startAfterStructureChange(seasons, { season: currentSeason, episode: currentEpisode }, ctx.startLocked);
+        if (nuevo) {
+            setCurrentSeason(nuevo.season);
+            setCurrentEpisode(nuevo.episode);
+        }
+    }, [modalVisible, seasons]);
 
     const handleAddSeason = () => {
         setSeasons(appendSeasonRow(seasons));
@@ -189,13 +208,16 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
         setName(series.name);
         setDescription(series.description || '');
         setStatus(series.status);
-        setCurrentSeason(series.current_season);
-        setCurrentEpisode(series.current_episode);
+        // 7.6a: el formulario muestra el inicio de la vuelta (initial_*), no el puntero.
+        const inicio = startOf(series);
+        setCurrentSeason(inicio.season);
+        setCurrentEpisode(inicio.episode);
 
         if (series.seasons && series.seasons.length > 0) {
             setSeasons(series.seasons.map(s => ({
                 number: s.season_number,
-                episodes: String(s.episode_count)
+                episodes: String(s.episode_count),
+                zero: !!s.has_episode_zero,
             })));
         } else {
             setSeasons([{ number: 1, episodes: '' }]);
@@ -237,16 +259,19 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
     };
 
     const handleSave = async () => {
+        // 7.6a (H2, H4): el inicio se valida contra la estructura; con vistos no se cambia, pero la
+        // estructura no puede dejar fuera el inicio ni el puntero guardados.
+        const ctx = formStartContext(isEditing ? originalList.find((s) => s.id === editingSeriesId) : null);
         const formErrors = {
-            nombre: 'El nombre es obligatorio',
-            temporadaVacia: 'Cada temporada debe tener al menos 1 capítulo.',
-            unidades: 'Capítulos inválidos',
-            numeros: 'Números inválidos',
-            temporadaRango: 'Temporada fuera de rango',
-            capituloRango: 'Capítulo fuera de rango',
+            nombre: () => 'El nombre es obligatorio',
+            temporadaVacia: () => 'Cada temporada debe tener al menos 1 capítulo.',
+            unidades: () => 'Capítulos inválidos',
+            inicioInexistente: (ref) => `El punto de inicio (${episodeLabel(ref)}) no existe en la serie. Elige otro en «Empieza en».`,
+            inicioBloqueado: (ref) => `La serie empieza en ${episodeLabel(ref)} y ya tiene vistos: no puedes quitar ese capítulo.`,
+            punteroInexistente: (ref) => `El capítulo actual (${episodeLabel(ref)}) ya no existe en la serie.`,
         };
-        const validation = validateSeriesForm({ name, seasons, status, currentSeason, currentEpisode });
-        if (validation.error) { informar('Error', formErrors[validation.error]); return; }
+        const validation = validateSeriesForm({ name, seasons, status, currentSeason, currentEpisode, ...ctx });
+        if (validation.error) { informar('Error', formErrors[validation.error](validation.ref)); return; }
         const { validSeasons } = validation;
 
         if (isActiveLimitReached({ originalList, status, isEditing, editingSeriesId, category: currentCategory || category })) {
@@ -271,6 +296,7 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
 
         const { seriesData, seasonsData } = buildSeriesSave({
             category, name, description, status, currentSeason, currentEpisode, validSeasons, isEditing, originalList,
+            startLocked: ctx.startLocked,
         });
 
         let result;
@@ -332,6 +358,12 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
         if (!series) return;
         const plan = planChapterTap(series, sNum, eNum);
         if (plan.kind === 'none') return;
+        // 7.6a (H3, P3): un capítulo anterior al inicio no cuenta y no cambia nada. Con informar (una hoja),
+        // no con un aviso: la grilla es un Modal nativo y taparía el aviso.
+        if (plan.kind === 'antes') {
+            informar('Antes del inicio', `Ese capítulo está antes del inicio (${episodeLabel(plan.start)}) y no cuenta.`);
+            return;
+        }
         const label = (ep) => `T${ep.season}C${ep.episode}`;
         const refresh = (pointer, status) => {
             fetchSeries();
@@ -397,9 +429,10 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
         // cycle_offset se sigue escribiendo, pero ya no cuenta: los vistos salen del historial.
         const watchedInThisCycle = restartWatchedCount(activeSeries);
 
+        // 7.6a (H10): vuelve al inicio de la vuelta actual (initial_*), no a T1 C1.
         const clave = await confirm({
             titulo: 'Reiniciar',
-            mensaje: `¿Empezar de cero? (${watchedCount(activeSeries)} vistos)`,
+            mensaje: `¿Volver al inicio (${episodeLabel(startOf(activeSeries))})? (${watchedCount(activeSeries)} vistos)`,
             acciones: [
                 { clave: 'cancelar', texto: 'Cancelar', variante: 'cancelar' },
                 { clave: 'reiniciar', texto: 'Reiniciar', variante: 'primaria' },
@@ -499,22 +532,9 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
         const badgeStyle = { backgroundColor: tone.bg };
         const isViendo = currentStatusTab === 'Viendo';
 
-        let percentDisplay = null;
-        if (item.seasons && item.seasons.length > 0) {
-            let totalEp = 0;
-            item.seasons.forEach(s => totalEp += s.episode_count);
-            if (totalEp > 0) {
-                let watched = getAbsoluteEpisodeCount(item, item.current_season, item.current_episode);
-                let percent = 0;
-                if (item.status === 'Terminado') {
-                    percent = 100;
-                    watched = totalEp;
-                } else {
-                    percent = Math.round((watched / totalEp) * 100);
-                }
-                percentDisplay = `${percent}% (${watched}/${totalEp})`;
-            }
-        }
+        // 7.6a (H3): % de la vuelta actual, desde el punto de inicio.
+        const progreso = progressFromStart(item);
+        const percentDisplay = progreso ? `${progreso.percent}% (${progreso.done}/${progreso.total})` : null;
 
         return (
             <TouchableOpacity
@@ -693,8 +713,19 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
                             <TextInput placeholder="Descripción" style={[styles.input, { color: theme.ink, backgroundColor: theme.raised, borderColor: theme.lineStrong }]} placeholderTextColor={theme.muted} value={description} onChangeText={setDescription} />
                             
                             <Text style={[styles.modalSubtitle, { color: theme.ink, marginTop: 10 }]}>Temporadas y Capítulos</Text>
+                            {/* 7.6a (H1): la temporada 0 va primera; cada temporada puede tener capítulo 0. */}
+                            <TouchableOpacity
+                                accessibilityRole="switch"
+                                accessibilityState={{ checked: seasons.some((s) => Number(s.number) === 0) }}
+                                onPress={() => setSeasons(toggleSeasonZero(seasons))}
+                                style={[styles.zeroToggle, { backgroundColor: seasons.some((s) => Number(s.number) === 0) ? theme.soft : theme.raised, borderColor: seasons.some((s) => Number(s.number) === 0) ? theme.accent : theme.lineStrong }]}
+                            >
+                                <Text style={[styles.zeroToggleText, { color: seasons.some((s) => Number(s.number) === 0) ? theme.accent : theme.ink }]}>
+                                    {seasons.some((s) => Number(s.number) === 0) ? '✓ ' : ''}Temporada 0 (especiales)
+                                </Text>
+                            </TouchableOpacity>
                             {seasons.map((s, idx) => (
-                                <View key={idx} style={styles.seasonRow}>
+                                <View key={`t-${s.number}`} style={styles.seasonRow}>
                                     <Text style={{ color: theme.ink, width: 30 }}>T{s.number}</Text>
                                     <TextInput
                                         placeholder="Caps"
@@ -704,6 +735,15 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
                                         value={s.episodes}
                                         onChangeText={(val) => updateSeasonEpisodes(idx, val)}
                                     />
+                                    <TouchableOpacity
+                                        accessibilityRole="switch"
+                                        accessibilityState={{ checked: !!s.zero }}
+                                        accessibilityLabel={`Capítulo 0 de la temporada ${s.number}`}
+                                        onPress={() => setSeasons(toggleEpisodeZero(seasons, Number(s.number)))}
+                                        style={[styles.zeroChip, { backgroundColor: s.zero ? theme.accent : theme.raised, borderColor: s.zero ? theme.accent : theme.lineStrong }]}
+                                    >
+                                        <Text style={[styles.zeroChipText, { color: s.zero ? theme.onAccent : theme.ink }]} numberOfLines={1}>Capítulo 0</Text>
+                                    </TouchableOpacity>
                                 </View>
                             ))}
                             <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -711,17 +751,16 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
                                 <TouchableOpacity onPress={handleRemoveSeason} style={[styles.smallButton, { backgroundColor: theme.danger }]}><Text style={{ color: theme.onDanger }}>- Temporada</Text></TouchableOpacity>
                             </View>
 
-                            <Text style={[styles.modalSubtitle, { color: theme.ink, marginTop: 20 }]}>Progreso Actual</Text>
-                            <View style={styles.progressInputRow}>
-                                <View style={{ flex: 1 }}>
-                                    <Text style={{ color: theme.muted, fontSize: 12 }}>Temp.</Text>
-                                    <TextInput keyboardType="numeric" style={[styles.input, { color: theme.ink, backgroundColor: theme.raised, borderColor: theme.lineStrong }]} value={String(currentSeason)} onChangeText={setCurrentSeason} />
-                                </View>
-                                <View style={{ flex: 1 }}>
-                                    <Text style={{ color: theme.muted, fontSize: 12 }}>Cap.</Text>
-                                    <TextInput keyboardType="numeric" style={[styles.input, { color: theme.ink, backgroundColor: theme.raised, borderColor: theme.lineStrong }]} value={String(currentEpisode)} onChangeText={setCurrentEpisode} />
-                                </View>
-                            </View>
+                            {/* 7.6a (H2, H4): el punto de inicio, en un panel dentro de este formulario (sin teclado). */}
+                            <Text style={[styles.modalSubtitle, { color: theme.ink, marginTop: 20 }]}>Punto de inicio</Text>
+                            <PuntoInicio
+                                temporadas={structureFromRows(seasons).seasons}
+                                valor={{ season: Number(currentSeason), episode: Number(currentEpisode) }}
+                                onCambiar={(ref) => { setCurrentSeason(ref.season); setCurrentEpisode(ref.episode); }}
+                                bloqueado={formStartContext(isEditing ? originalList.find((x) => x.id === editingSeriesId) : null).startLocked}
+                                etiqueta={(ref) => episodeLabel(ref)}
+                                etiquetaTemporada={(n) => `T${n}`}
+                            />
                         </ScrollDeHoja>
 
                         <View style={styles.modalButtons}>
@@ -761,32 +800,34 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
                                 <View style={styles.seasonGridContainer}>
                                     <Text style={[styles.seasonGridTitle, { color: theme.ink }]}>Temporada {season.season_number}</Text>
                                     <View style={styles.grid}>
-                                        {Array.from({ length: seasonVisibleCounts[season.season_number] || 0 }).map((_, i) => {
-                                            const epNum = i + 1;
-                                            const isWatched = (season.season_number < activeSeries.current_season) || 
-                                                              (season.season_number === activeSeries.current_season && epNum < activeSeries.current_episode) ||
-                                                              (activeSeries.status === 'Terminado');
-                                            const isCurrent = season.season_number === activeSeries.current_season && epNum === activeSeries.current_episode && activeSeries.status !== 'Terminado';
+                                        {/* 7.6a (H1, H3): capítulos desde el 0 si la temporada lo tiene; los anteriores al
+                                            inicio de la vuelta se ven atenuados (no cuentan). */}
+                                        {chapterNumbers(season).slice(0, seasonVisibleCounts[season.season_number] || 0).map((epNum) => {
+                                            const estado = chapterCellState(activeSeries, season.season_number, epNum);
+                                            const isWatched = estado === 'visto';
+                                            const isCurrent = estado === 'actual';
+                                            const isBefore = estado === 'antes';
 
                                             return (
                                                 <TouchableOpacity
-                                                    key={i}
+                                                    key={epNum}
                                                     style={[
                                                         styles.gridItem,
                                                         { backgroundColor: theme.raised },
                                                         isWatched && { backgroundColor: theme.accent },
-                                                        isCurrent && { borderWidth: 2, borderColor: theme.accent }
+                                                        isCurrent && { borderWidth: 2, borderColor: theme.accent },
+                                                        isBefore && styles.gridItemBefore,
                                                     ]}
                                                     onPress={() => updateToChapter(activeSeries.id, season.season_number, epNum)}
                                                 >
-                                                    <Text style={[styles.gridItemText, { color: theme.ink }, isWatched && { color: theme.onAccent }]}>{epNum}</Text>
+                                                    <Text style={[styles.gridItemText, { color: isBefore ? theme.muted : theme.ink }, isWatched && { color: theme.onAccent }]}>{epNum}</Text>
                                                 </TouchableOpacity>
                                             );
                                         })}
                                     </View>
-                                    {season.episode_count > (seasonVisibleCounts[season.season_number] || 0) && (
-                                        <TouchableOpacity 
-                                            onPress={() => setSeasonVisibleCounts(prev => ({ ...prev, [season.season_number]: Math.min(season.episode_count, prev[season.season_number] + 100) }))}
+                                    {chapterNumbers(season).length > (seasonVisibleCounts[season.season_number] || 0) && (
+                                        <TouchableOpacity
+                                            onPress={() => setSeasonVisibleCounts(prev => ({ ...prev, [season.season_number]: Math.min(chapterNumbers(season).length, prev[season.season_number] + 100) }))}
                                             style={{ marginTop: 10, alignSelf: 'center' }}
                                         >
                                             <Text style={{ color: theme.accent }}>Cargar más...</Text>
@@ -849,6 +890,12 @@ const styles = StyleSheet.create({
     inputSeason: { flex: 1, borderWidth: 1, borderRadius: 8, padding: 8 },
     smallButton: { padding: 8, borderRadius: RADIUS.sm },
     progressInputRow: { flexDirection: 'row', gap: 15 },
+    // 7.6a: «Temporada 0 (especiales)» y «Capítulo 0» por temporada.
+    zeroToggle: { minHeight: 44, borderWidth: 1, borderRadius: RADIUS.sm, paddingHorizontal: 12, justifyContent: 'center', marginBottom: 10 },
+    zeroToggleText: { fontFamily: FONT.semibold, fontSize: 14 },
+    zeroChip: { minHeight: 40, borderWidth: 1, borderRadius: RADIUS.sm, paddingHorizontal: 10, justifyContent: 'center', flexShrink: 0 },
+    zeroChipText: { fontFamily: FONT.semibold, fontSize: 13 },
+    gridItemBefore: { opacity: 0.45 },
     modalButtons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 20 },
     modalButton: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: RADIUS.sm },
     modalButtonText: { fontFamily: FONT.bold },

@@ -5,9 +5,12 @@ import { canonicalTags, parseTagsStrict } from '../entertainment/tags';
 
 // 'tags' (Fase 7.5b1): backlog.tags, TEXT con un JSON array de nombres ↔ jsonb; siempre en la forma
 // canónica de src/entertainment/tags.ts (sin repetir por clave, ordenados por clave, vacío → NULL).
+// 'flag' (Fase 7.6a): entero 0/1 NOT NULL en los dos lados (seasons.has_episode_zero); NULL o ausente
+// se normaliza a 0 (una fila de antes de la migración local 9, o un servidor que no la trae), así
+// nunca se sube NULL a la columna NOT NULL; cualquier otro valor es un error de mapeo.
 export type Kind =
     | 'uuid' | 'text' | 'int' | 'money' | 'iso' | 'date'
-    | 'epoch_ms' | 'epoch_ms_or_zero' | 'days_of_week' | 'json_object' | 'json_array' | 'tags';
+    | 'epoch_ms' | 'epoch_ms_or_zero' | 'days_of_week' | 'json_object' | 'json_array' | 'tags' | 'flag';
 
 // Tipos por columna (las comunes: id/user_id uuid; created_at/updated_at/deleted_at iso).
 const COMMON: Record<string, Kind> = { id: 'uuid', user_id: 'uuid', created_at: 'iso', updated_at: 'iso', deleted_at: 'iso' };
@@ -34,7 +37,9 @@ export const COLUMNS: Record<string, Record<string, Kind>> = {
         initial_season: 'int', initial_episode: 'int', total_seasons: 'int', sort_order: 'int', cycle_offset: 'int',
         interleave_offset: 'int', last_watched_at: 'epoch_ms_or_zero', backlog_id: 'uuid',
     },
-    seasons: { series_id: 'uuid', season_number: 'int', episode_count: 'int' },
+    // has_episode_zero (Fase 7.6a, migración local 9 / Supabase 20261128000100): la temporada tiene
+    // capítulo 0 (episode_count no lo incluye). La temporada 0 es una fila con season_number = 0.
+    seasons: { series_id: 'uuid', season_number: 'int', episode_count: 'int', has_episode_zero: 'flag' },
     watch_history: { series_id: 'uuid', season_number: 'int', episode_number: 'int', watched_at: 'epoch_ms' },
     reading_history: { series_id: 'uuid', season_number: 'int', episode_number: 'int', read_at: 'epoch_ms' },
     work_people: { name: 'text', start_date: 'date', cycle: 'json_array', sort_order: 'int' },
@@ -126,6 +131,11 @@ const legacyDaysToObject = (days: string[], frequency: number) =>
 
 // Valor para el cuerpo JSON del upsert (PostgREST lo convierte al tipo de la columna).
 export function toRemoteValue(kind: Kind, value: any, row: Record<string, any>): any {
+    if (kind === 'flag') {
+        if (value === null || value === undefined) return 0;
+        if (value === 0 || value === 1) return value;
+        throw new MappingError('marca 0/1 no válida');
+    }
     if (value === null || value === undefined) return null;
     switch (kind) {
         case 'uuid':
@@ -186,6 +196,7 @@ export function toRemote(table: string, row: Record<string, any>): Record<string
 // ---------------------------------------------------------------- Postgres → SQLite
 // Fila del servidor (JSON de PostgREST) → valores locales. server_updated_at no se guarda.
 export function fromRemoteValue(kind: Kind, value: any): any {
+    if (kind === 'flag') return value === 1 || value === true || value === '1' ? 1 : 0;
     if (value === null || value === undefined) {
         return kind === 'epoch_ms_or_zero' ? 0 : null; // NULL = nunca → 0 local
     }
@@ -243,6 +254,8 @@ export function sameAsLocal(table: string, local: Record<string, any>, remoteAsL
             const ca = (() => { try { return JSON.stringify(canonicalTags(a === null ? null : JSON.parse(a))); } catch { return String(a); } })();
             const cb = (() => { try { return JSON.stringify(canonicalTags(b === null ? null : JSON.parse(b))); } catch { return String(b); } })();
             if (ca !== cb) return false;
+        } else if (kind === 'flag') {
+            if ((a ? 1 : 0) !== (b ? 1 : 0)) return false;
         } else if (kind === 'days_of_week' || kind === 'json_object' || kind === 'json_array') {
             if (canonicalJson(a) !== canonicalJson(b)) return false;
         } else if (kind === 'money' || kind === 'int' || kind === 'epoch_ms' || kind === 'epoch_ms_or_zero') {

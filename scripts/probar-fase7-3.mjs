@@ -73,11 +73,12 @@ const P = {
 // =============================================================================================
 // 1. Los 14 casos de probar-fase7-2
 // =============================================================================================
-section(`1. Los 14 casos de probar-fase7-2 (oráculo de ${REF}; la 7.4a cambia C2, C3, C7, C11 y C12, la 7.4b C4, C9 y C14, y la 7.5 C13)`);
+section(`1. Los 14 casos de probar-fase7-2 (oráculo de ${REF}; la 7.4a cambia C2, C3, C7, C11 y C12, la 7.4b C4, C9 y C14, la 7.5 C13 y la 7.6a C10 y C11)`);
 {
     // 7.4a: C2, C3, C7, C11, C12. 7.4b (ritmo desde mañana, frecuencia en el historial, R12): C4, C9, C14.
-    // 7.5 (vínculo Pendiente ↔ Series, D6): C13.
-    const CAMBIAN = ['C2', 'C3', 'C4', 'C7', 'C9', 'C11', 'C12', 'C13', 'C14'];
+    // 7.5 (vínculo Pendiente ↔ Series, D6): C13. 7.6a (punto de inicio validado contra la estructura,
+    // T0/C0 reales): C10; C11 vuelve a cambiar (Reiniciar va a initial_*, H10) y ya estaba en la lista.
+    const CAMBIAN = ['C2', 'C3', 'C4', 'C7', 'C9', 'C10', 'C11', 'C12', 'C13', 'C14'];
     const bloque = (t) => t.slice(t.indexOf('const CASOS = ['), t.indexOf('// 2. MECANISMO'));
     // Texto de cada caso por id (y el resto del bloque, que tiene que quedar igual).
     const casosDe = (t) => {

@@ -10,6 +10,13 @@
 //   numeración: T1, T3) también se salta, y la serie termina en la temporada de número más alto
 //   (hueco, hallazgo de la 7.4a); los 999 capítulos quedan solo para una serie sin temporadas;
 // - "último capítulo" = no hay siguiente (saltando temporadas vacías o que faltan).
+//
+// Fase 7.6a (punto de inicio, T0 / C0; decisiones H1–H3):
+// - la temporada 0 es una fila de `seasons` con season_number 0 (orden T0 → T1 → T2…);
+// - una temporada con la marca `has_episode_zero` empieza en el capítulo 0 (C0 → C1 → C2…);
+//   episode_count sigue contando los capítulos 1..N (con C0 son N + 1);
+// - sin T0 ni C0 todo da EXACTAMENTE lo mismo que antes (P9): un puntero en 0 sin esa temporada o
+//   ese capítulo se toma como 1, igual que el antiguo `|| 1` (lo exige probar-fase7-3).
 
 type Row = Record<string, any>;
 
@@ -27,25 +34,48 @@ export const watchedCount = (series: Row): number => series.watched_count || 0;
 
 // Capítulos de una temporada: 0 si no tiene o si falta entre las guardadas (se salta); 999 solo si
 // la serie no tiene ninguna fila de temporadas (como antes).
-const hasSeasonRows = (series: Row): boolean => Array.isArray(series.seasons) && series.seasons.length > 0;
-const episodesInSeason = (series: Row, s: number): number => {
+export const hasSeasonRows = (series: Row): boolean => Array.isArray(series.seasons) && series.seasons.length > 0;
+export const seasonRowOf = (series: Row, s: number): Row | null =>
+    (hasSeasonRows(series) ? series.seasons.find((sea: Row) => sea.season_number === s) || null : null);
+// Último capítulo de una temporada (= episode_count, los capítulos 1..N): 0 si no tiene o si falta
+// entre las guardadas (se salta); 999 solo si la serie no tiene ninguna fila de temporadas.
+export const episodesInSeason = (series: Row, s: number): number => {
     if (!hasSeasonRows(series)) return 999;
-    const seasonObj = series.seasons.find((sea: Row) => sea.season_number === s);
+    const seasonObj = seasonRowOf(series, s);
     return seasonObj ? (seasonObj.episode_count || 0) : 0;
 };
+// Primer capítulo de una temporada (7.6a): 0 si tiene la marca de capítulo 0; si no, 1.
+export const firstEpisodeOf = (series: Row, s: number): number => {
+    const row = seasonRowOf(series, s);
+    return row && row.has_episode_zero ? 0 : 1;
+};
 // Última temporada: la de número más alto entre las guardadas; sin filas, total_seasons (o 1).
-const maxSeasonOf = (series: Row): number =>
+export const maxSeasonOf = (series: Row): number =>
     hasSeasonRows(series) ? Math.max(...series.seasons.map((sea: Row) => sea.season_number || 0)) : (series.total_seasons || 1);
+// Primera temporada (7.6a): la de número más bajo entre las guardadas (0 si hay T0); sin filas, 1.
+export const minSeasonOf = (series: Row): number =>
+    hasSeasonRows(series) ? Math.min(...series.seasons.map((sea: Row) => sea.season_number || 0)) : 1;
 
-// Primer capítulo válido en (s, e) o después, saltando temporadas vacías; null si no hay.
-function firstValidFrom(series: Row, s: number, e: number): EpisodeRef | null {
+// Primer capítulo válido en (s, e) o después, saltando temporadas vacías; null si no hay. Un
+// capítulo por debajo del primero de su temporada (el 0 sin la marca) sube al primero.
+export function firstValidFrom(series: Row, s: number, e: number): EpisodeRef | null {
     const maxSeason = maxSeasonOf(series);
     while (s <= maxSeason) {
         const n = episodesInSeason(series, s);
-        if (e <= n) return { season: s, episode: e };
-        s++; e = 1;
+        if (n > 0 && e <= n) return { season: s, episode: Math.max(e, firstEpisodeOf(series, s)) };
+        s++; e = firstEpisodeOf(series, s);
     }
     return null;
+}
+
+// Puntero de la serie (el siguiente capítulo; en En espera/Terminado, el último visto). Un 0 sin
+// T0 o sin C0 (y NULL) se toma como 1, como el antiguo `|| 1` (P9).
+export function pointerOf(series: Row): EpisodeRef {
+    let s = series.current_season;
+    if (!Number.isInteger(s) || (s === 0 && !seasonRowOf(series, 0))) s = s || 1;
+    let e = series.current_episode;
+    if (!Number.isInteger(e) || (e === 0 && firstEpisodeOf(series, s) !== 0)) e = e || 1;
+    return { season: s, episode: e };
 }
 
 // Siguiente capítulo después de (s, e); null si (s, e) es el último.
@@ -70,14 +100,15 @@ export function episodesInRange(series: Row, from: EpisodeRef, to: EpisodeRef): 
 export function episodesForSeries(series: Row): QueueItem[] {
     const episodes: QueueItem[] = [];
     if (CLOSED(series.status)) return [];
-    let count = 0, s = series.current_season || 1, e = series.current_episode || 1;
+    const p = pointerOf(series);
+    let count = 0, s = p.season, e = p.episode;
     const maxSeason = maxSeasonOf(series);
     while (s <= maxSeason && count < 500) {
         const maxEp = episodesInSeason(series, s);
-        if (maxEp === 0) { s++; e = 1; continue; }
+        if (maxEp === 0) { s++; e = firstEpisodeOf(series, s); continue; }
         episodes.push({ uniqueId: `${series.s_id}-s${s}-e${e}`, seriesId: series.s_id, seriesName: series.s_name, season: s, episode: e, status: 'pending' });
         count++; e++;
-        if (e > maxEp) { e = 1; s++; }
+        if (e > maxEp) { s++; e = firstEpisodeOf(series, s); }
     }
     return episodes;
 }

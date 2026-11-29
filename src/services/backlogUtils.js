@@ -232,14 +232,19 @@ export const calculateBacklog = (category, totalWatched = 0) => {
     };
 };
 
+// Capítulos que hay antes de (seasonNum, episodeNum) en el orden de la serie. Fase 7.6a: cuenta la
+// temporada 0 (fila con season_number 0) y el capítulo 0 de las temporadas con `has_episode_zero`
+// (cada una aporta episode_count + 1). Sin T0 ni C0 da exactamente lo mismo que antes (incluido el
+// −1 de un capítulo 0 sin la marca).
 export const getAbsoluteEpisodeCount = (series, seasonNum, episodeNum) => {
     let count = 0;
     if (!series.seasons || !Array.isArray(series.seasons)) return episodeNum - 1;
-    for (let i = 1; i < seasonNum; i++) {
-        const sea = series.seasons.find(se => se.season_number === i);
-        count += sea ? sea.episode_count : 0;
+    for (const sea of series.seasons) {
+        if (sea.season_number < seasonNum) count += (sea.episode_count || 0) + (sea.has_episode_zero && sea.episode_count > 0 ? 1 : 0);
     }
-    return count + (episodeNum - 1);
+    const current = series.seasons.find(se => se.season_number === seasonNum);
+    const first = current && current.has_episode_zero ? 0 : 1;
+    return count + (episodeNum - first);
 };
 
 export const getWatchedCountSinceStart = (series) => {

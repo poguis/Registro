@@ -91,6 +91,8 @@ function snapshot(path, { withoutUserId = false } = {}) {
         if (t === 'backlog') rows = rows.map(({ subtype, ...r }) => (subtype == null ? r : { ...r, subtype }));
         // Fase 7.5b1: igual con backlog.tags (migración 8), NULL al migrar.
         if (t === 'backlog') rows = rows.map(({ tags, ...r }) => (tags == null ? r : { ...r, tags }));
+        // Fase 7.6a: igual con seasons.has_episode_zero (migración 9), 0 (su DEFAULT) al migrar.
+        if (t === 'seasons') rows = rows.map(({ has_episode_zero, ...r }) => (!has_episode_zero ? r : { ...r, has_episode_zero }));
         s.counts[t] = rows.length;
         s.hashes[t] = hashRows(rows);
     }
@@ -402,8 +404,8 @@ section('Variantes y URL de retorno');
     const dev = evalVariant('development');
     check('producción: com.poguis.Registro, "Registro", poguis-registro', prod.android.package === 'com.poguis.Registro' && prod.name === 'Registro' && prod.scheme === 'poguis-registro');
     check('desarrollo: com.poguis.Registro.dev, "Registro Dev", poguis-registro-dev', dev.android.package === 'com.poguis.Registro.dev' && dev.name === 'Registro Dev' && dev.scheme === 'poguis-registro-dev');
-    // Misma versión en las dos variantes (la vigente de app.json; 1.4.7 / 21 desde la 7.5c).
-    check('versión 1.4.7 / versionCode 21 en ambas', [prod, dev].every((c) => c.version === '1.4.7' && c.android.versionCode === 21));
+    // Misma versión en las dos variantes (la vigente de app.json; 1.4.8 / 22 desde la 7.6a).
+    check('versión 1.4.8 / versionCode 22 en ambas', [prod, dev].every((c) => c.version === '1.4.8' && c.android.versionCode === 22));
     check('plugin de firma: eas en producción, debug solo en dev', JSON.stringify(prod.plugins.at(-1)) === JSON.stringify(['./plugins/withReleaseSigning', { mode: 'eas' }])
         && JSON.stringify(dev.plugins.at(-1)) === JSON.stringify(['./plugins/withReleaseSigning', { mode: 'debug' }]));
     check('expo-secure-store excluido del Auto Backup (configureAndroidBackup: true)', prod.plugins.some((p) => Array.isArray(p) && p[0] === 'expo-secure-store' && p[1].configureAndroidBackup === true));

@@ -598,7 +598,9 @@ async function dosToques(archivo, { commit = null } = {}) {
         && (app.match(/AppState\.addEventListener/g) || []).length === 1);
 
     const appJson = JSON.parse(leer('app.json')).expo;
-    check('versión 1.4.7 / versionCode 21', appJson.version === '1.4.7' && appJson.android.versionCode === 21, `${appJson.version} / ${appJson.android.versionCode}`);
+    // Desde la 7.6a la versión sube: aquí basta que sea al menos la de esta subfase (1.4.7 / 21).
+    const versionNum = appJson.version.split('.').map(Number).reduce((a, n) => a * 1000 + n, 0);
+    check('versión al menos 1.4.7 / versionCode 21', versionNum >= 1004007 && appJson.android.versionCode >= 21, `${appJson.version} / ${appJson.android.versionCode}`);
 }
 
 // En Windows las conexiones node:sqlite que siguen abiertas (dispositivos) impiden borrar el temporal.

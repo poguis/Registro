@@ -4,7 +4,7 @@ Estados: [OK] decidido por el usuario · [PROPUESTA] sugerido, se confirma en la
 
 Origen: respuestas del usuario del 2026-11-17 y resultados de la 7.2 (commit `d55b5e1`: `docs/ENTRETENIMIENTO-ACTUAL.md` y `scripts/probar-fase7-2.mjs`, 17 OK). R1–R14 y C1–C14 remiten a ese documento y a esa suite.
 
-**Estado: vigente.** 7.5b2 completa cerrada (2026-11-28): la 7.5b2a (`fa49659`, app 1.4.5 / vc 19: Pendiente compacto, O12 y O8) y la 7.5b2b (`d1f0cb8`, app 1.4.6 / vc 20: selector "De Pendiente" dinámico O10 y títulos completos O15). 7.5c cerrada (2026-11-28, `db57e9f`, app 1.4.7 / vc 21: respaldos robustos, B3 + B4), intercalada antes de la 7.6. Sigue la 7.6 (ver Orden de trabajo y Decisiones de la 7.5c). Se actualiza al cerrar cada subfase, y cualquier cambio de criterio se marca aquí.
+**Estado: vigente.** 7.5b2 completa cerrada (2026-11-28): la 7.5b2a (`fa49659`, app 1.4.5 / vc 19: Pendiente compacto, O12 y O8) y la 7.5b2b (`d1f0cb8`, app 1.4.6 / vc 20: selector "De Pendiente" dinámico O10 y títulos completos O15). 7.5c cerrada (2026-11-28, `db57e9f`, app 1.4.7 / vc 21: respaldos robustos, B3 + B4), intercalada antes de la 7.6. 7.6a en curso (punto de inicio T0 / C0; migraciones Supabase 8 y local 9; app 1.4.8 / vc 22 sin APK todavía; ver Decisiones de la 7.6 y Orden de trabajo). Se actualiza al cerrar cada subfase, y cualquier cambio de criterio se marca aquí.
 
 ## Alcance y datos
 - [OK] Datos existentes de entretenimiento en producción (1 categoría de video, 1 serie, 1 temporada y 11 filas en `watch_history`): el usuario los borra desde la app (borrado lógico) y el rediseño no los migra. Sus tombstones quedan en el celular y en Poguis, igual que los de la 6.8. Las migraciones nuevas tienen que tolerar tombstones.
@@ -189,7 +189,7 @@ Origen: respuestas del usuario del 2026-11-17 y resultados de la 7.2 (commit `d5
 ## Punto de inicio
 - [OK] Al crear y al volver a ver, se elige desde dónde empieza: T1 C1 (base), T1 C0, T0 C1, T0 C2, etc.
 - [OK] Orden T0 → T1 → T2…; cualquier temporada puede tener capítulo 0.
-- Hoy no existe (C10): T0 y C0 se guardan, pero se tratan como T1E1. Empezar a mitad (por ejemplo T2E1) sí funciona.
+- Hoy no existe (C10): T0 y C0 se guardan, pero se tratan como T1E1. Empezar a mitad (por ejemplo T2E1) sí funciona. **En la 7.6a** (H1–H4, ver Decisiones de la 7.6): T0 = fila con `season_number` 0, C0 = `has_episode_zero`, y el inicio se valida contra la estructura.
 
 ## Ciclo de video
 - [OK] N capítulos por día (nunca "1 cada N días" en video).
@@ -327,6 +327,7 @@ Lista viva. Cada observación se asigna a una subfase cuando se planifica; las d
   - **Por dentro:** cada película empezada o vista crea una serie vinculada de 1 unidad. Así reutiliza el vínculo, el historial, el ritmo, "Hoy te toca" y las notificaciones.
   - **Esquema:** migración para el tipo nuevo de categoría y para el ritmo semanal.
 - C1–C3 y D1–D2 (pruebas de la 7.5b1): título completo en Pendiente, el teclado tapaba campos (gestión de etiquetas, formulario de categorías) y el alto y el borde inferior de la hoja de etiquetas. **Cerradas en las correcciones de la 7.5b1** (`a0a4cfc` y `78d8755`; reglas de `HojaConTeclado`, `HojasHost` y `alturaHoja` en DECISIONES.md, Interfaz).
+- O16 (plan de la 7.6a, P10): las etiquetas del Registro usan «T{s} - E{e}» en video (la grilla y los textos nuevos dicen «T · C») y «Tomo {e} (Parte {s})» en lectura; con T0 / C0 se ven «T0 - E0» y «Tomo 0 (Parte 0)». No cambian en la 7.6 (tampoco en la 7.6c). → subfase de pulido o rediseño.
 - C4 (prueba 7.5b2a): con navegación por gestos, deslizar desde el borde de la pantalla dispara el gesto Atrás de Android y la app sale de Pendiente al inicio. Desde el centro, el paginador funciona.
   - **No se corrige:** se acepta como comportamiento del sistema. Evitarlo exigiría `setSystemGestureExclusionRects` con un módulo nativo (contra F3), y Android limita la exclusión a 200 dp por borde.
   - Si molesta en el uso diario, se revisa en el rediseño completo.
@@ -391,6 +392,41 @@ Diagnóstico de B4 afinado por el usuario: las limpiezas que no terminaron (tras
 - [OK] **Ajuste 3. Orden de los bloqueos:** siempre `bloqueoRespaldos.exclusivo` y después `enqueue`, nunca al revés.
 - [OK] **G6 (B3). Botón «Respaldar datos»:** guarda con `useRef`; desactivado desde el primer toque hasta el final, con «Generando respaldo… no salgas de la app» y, durante las hojas de compartir, «Compartiendo respaldo…» (P5). Igual en `DatabaseErrorScreen`.
 
+## Decisiones de la 7.6 [OK] (2026-11-28; la 7.6 son tres subfases, cada una con su APK: 7.6a punto de inicio, 7.6b Continuar / Volver a ver, 7.6c deslizar con Deshacer; plan de la 7.6a aprobado con 4 ajustes y P1–P9; 7.6a en curso)
+- [OK] **H0.** Las tres subfases valen para video y lectura: un solo motor (`src/entertainment/`) y el mismo componente en las dos pantallas. En lectura, temporada = parte y capítulo = tomo (los textos son de cada pantalla).
+- [OK] **H1 (7.6a).** Capítulo 0: una marca por temporada (`seasons.has_episode_zero`, migración Supabase 8 + local 9). Temporada 0: una fila de `seasons` con `season_number = 0`, con la opción «Temporada 0 (especiales)» / «Parte 0 (especiales)» en el formulario. Orden T0 → T1 → T2…; en cada temporada, C0 → C1 → C2… No había CHECK numéricos que ampliar. **Toda temporada, también la T0, necesita al menos el capítulo 1** (O4, `temporadaVacia`): no hay temporadas con solo el C0.
+- [OK] **H2 (7.6a).** El punto de inicio se elige en un panel DENTRO del mismo formulario (`src/components/PuntoInicio.js`, sin hoja encima de otra, como F11): la fila «Empieza en T1 · C1» despliega chips de temporada y una grilla de capítulos, sin teclado. Reemplaza «Progreso Actual». Por defecto T1 C1. Atrás cierra primero el panel (pila `hojasAbiertas`).
+  - **Desvío en la implementación (sin `inicioElegido`):** el plan preveía un estado "el usuario eligió el inicio". No se agregó, porque sumaba un setter de `useState` a las funciones que extraen los arneses de prueba (`handleEdit`, `handleSave`) y los rompía. La regla equivalente (`startAfterStructureChange`, `seriesDetail.ts`):
+    - con el inicio libre (sin vistos), si el inicio elegido deja de existir al cambiar las temporadas (se quita la T0, el capítulo 0 o capítulos), el panel pasa al inicio por defecto y la fila «Empieza en» muestra el valor nuevo; si sigue existiendo, no cambia;
+    - con el inicio bloqueado (con vistos), el panel nunca cambia el inicio: quitar su temporada o capítulo da `inicioBloqueado` al guardar;
+    - `handleSave` sigue validando `inicioInexistente` como defensa.
+- [OK] **H3 (7.6a).** Los capítulos anteriores al punto de inicio no cuentan: en la grilla se ven atenuados y el % de la tarjeta se calcula desde el inicio. El inicio de la vuelta actual se guarda en `initial_season` / `initial_episode` (cambia su significado; DECISIONES.md).
+- [OK] **H4 (7.6a).** El punto de inicio solo se edita mientras la serie no tenga vistos (`watched_count = 0`). Con vistos se muestra de solo lectura y el puntero se mueve con la grilla.
+  - **Nota para la 7.6b:** `startLocked = watched_count > 0` bloquearía el inicio después de «Volver a ver», por el historial de la vuelta anterior (H7 conserva todo). La 7.6b decide si el bloqueo debe depender solo de la vuelta actual. En la 7.6a no cambia nada.
+- [OK] **H5 (→ 7.6b).** Botón «Reanudar» en las tarjetas de En espera y Terminado → hoja con «Continuar» / «Volver a ver» / «Cancelar». Reconcilia «Reanudar» (Estados de la serie) con O3.
+- [OK] **H6 (→ 7.6b).** «Continuar» sin capítulos nuevos: aviso «No hay capítulos nuevos» con un botón «Editar serie»; después de guardar se vuelve a tocar «Continuar».
+- [OK] **H7 (→ 7.6b).** «Volver a ver» conserva todo el historial: la nueva vuelta suma filas y el ritmo cuenta las dos.
+- [OK] **H8 (→ 7.6b).** «Continuar» → Mirando; «Volver a ver» → Nueva (con el selector de H2). Las dos van al final de la vuelta en curso como una nueva: `interleave_offset = r0 − vistos`, `sort_order = MAX + 1`.
+- [OK] **H9 (→ 7.6b).** Con el límite de activas lleno, «Límite Alcanzado» antes de abrir la hoja.
+- [OK] **H10 (7.6a + 7.6b).** «Reiniciar» vuelve al inicio de la vuelta actual (`initial_*`), sin selector → 7.6a. Queda solo para las series en Viendo; en En espera y Terminado lo reemplaza «Reanudar» → 7.6b.
+- [OK] **H11 (→ 7.6c).** Deslizar marca UN capítulo, solo el primero pendiente de su serie; los demás vuelven con «Orden incorrecto».
+- [OK] **H12 (→ 7.6c).** Hacia la derecha, con fondo verde y ✓, solo en la pestaña Pendientes; el botón ✓ se queda.
+- [OK] **H13 (→ 7.6c).** Aviso con «Deshacer» ~6 s; solo lo último; restaura fila, puntero y estado (también Nueva); vale también para el ✓. El ✓ y el deslizar usan el camino transaccional (`markEpisodesWatched` / `unmarkEpisodes`).
+- [OK] **H14 (→ 7.6c).** En el último capítulo sale la hoja En espera / Terminado; Cancelar devuelve la fila; Deshacer restaura también el estado.
+- [OK] **H15 (→ 7.6c).** Técnica: PanResponder + Animated de RN, sin dependencias nuevas, como excepción acotada a la fila deslizable (la prohibición de F3 sigue para el paginador).
+
+**Respuestas del plan de la 7.6a (P1–P10):**
+- [OK] **P1.** `has_episode_zero integer NOT NULL DEFAULT 0` (0/1) en los dos lados; CHECK `in (0, 1)` solo en Postgres; tipo de mapeo nuevo `'flag'` (NULL o ausente → 0; otro valor → error de mapeo).
+- [OK] **P2.** `episode_count` conserva su significado (capítulos 1..N); el C0 es un capítulo extra (N + 1).
+- [OK] **P3.** Tocar un capítulo anterior al inicio no cambia nada y muestra «Ese capítulo está antes del inicio (T{s} · C{e}) y no cuenta.» (lectura: «Ese tomo… (Parte {s} · Tomo {e})…»). Con `informar()`, no con un aviso: la grilla es un Modal nativo y taparía el aviso (ajuste 1 de la aprobación).
+- [OK] **P4.** El % de En espera cuenta el capítulo del puntero (es el último visto); antes no llegaba al 100 %. Cambio declarado.
+- [OK] **P5.** La tarjeta de lectura muestra el «% desde el inicio (vistos/total)», como video; «Total Tomos» mostraba siempre 0 (ninguna consulta traía `total_episodes`).
+- [OK] **P6.** «− Temporada» quita la última numerada, nunca la T0 (se quita con su opción); siempre queda al menos una numerada.
+- [OK] **P7.** «Reiniciar» sigue dejando el estado en Mirando (H10 solo cambia el destino); se reconsidera en la 7.6b.
+- [OK] **P8.** Editar sin vistos escribe `current_* = initial_* = inicio`; con vistos no escribe ni `current_*` ni `initial_*` (antes el formulario pisaba el puntero). Cambio declarado.
+- [OK] **P9.** Sin T0 ni C0, un 0 en el puntero o el inicio (y NULL) se toma como 1, igual que el antiguo `|| 1`: el motor da exactamente lo mismo que antes (probar-fase7-3: 0 diferencias con 241c26e).
+- [OK] **P10.** Las etiquetas del Registro («T0 - E0», «Tomo 0 (Parte 0)») no cambian en la 7.6 → O16.
+
 ## Orden de trabajo [OK]
 Cada subfase con su plan, su aprobación y su ciclo completo. Si surge algo nuevo, se agrega.
 
@@ -408,7 +444,10 @@ Cada subfase con su plan, su aprobación y su ciclo completo. Si surge algo nuev
      - 6b1. 7.5b2a: Pendiente compacto (O12) y O8. **Cerrada** (`fa49659` y el commit de este cierre; APK 1.4.5 / vc 19).
      - 6b2. 7.5b2b: selector "De Pendiente" dinámico (O10, con `PendientePicker` en `HojaConTeclado`, F5) y O15 (F10). **Cerrada** (`d1f0cb8` y el commit de este cierre; APK 1.4.6 / vc 20). Con ella queda cerrada la 7.5b2 completa (O8–O12 y O15).
 7. 7.5c Robustez del respaldo y de la limpieza (B3 + B4): sin esquema ni SQL, un APK. Intercalada antes de la 7.6 por decisión del usuario (2026-11-28). **Cerrada** (`db57e9f` y el commit de este cierre; APK 1.4.7 / vc 21).
-8. 7.6 Punto de inicio (T0/C0), "Continuar" y "Volver a ver" desde En espera y Terminado (O3), deslizar para marcar con "Deshacer" (I6).
+8. 7.6 Punto de inicio (T0/C0), "Continuar" y "Volver a ver" desde En espera y Terminado (O3), deslizar para marcar con "Deshacer" (I6). En tres subfases, cada una con su APK (Decisiones de la 7.6):
+   - 8a. 7.6a: punto de inicio T0 / C0 (H1–H4, Reiniciar al inicio H10), migraciones Supabase 8 y local 9. **En curso** (código y pruebas en la PC; app 1.4.8 / vc 22, sin APK todavía).
+   - 8b. 7.6b: «Reanudar» con «Continuar» / «Volver a ver» (O3; H5–H10).
+   - 8c. 7.6c: deslizar para marcar con «Deshacer» (I6; H11–H15).
 9. 7.7 Lectura por capítulos, tomo opcional y K, con O13 (obra "completa") y el límite repetido del formulario de categorías de lectura.
 10. 7.7b Películas con ritmo (O14).
 11. 7.8 API, portadas y progreso con portada (I3).

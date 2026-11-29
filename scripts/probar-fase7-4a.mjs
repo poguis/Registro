@@ -619,7 +619,9 @@ seccion('5. Reiniciar: sin ganar ni perder vistos (decisión 4)');
     await E.verEnOrden(cat, 1);
     tabla('reiniciar', [{
         caso: 'Terminado 1×3',
-        esperado: { mensaje: '¿Empezar de cero? (3 vistos)', despues: { status: 'Mirando', T: 1, E: 1, vistos: 3, offset: antes.interleave_offset }, trasVer1: 4 },
+        // 7.6a (H10, cambio declarado): el aviso nombra el inicio de la vuelta al que vuelve (aquí T1 · C1);
+        // antes decía «¿Empezar de cero? (3 vistos)». El resultado es el mismo.
+        esperado: { mensaje: '¿Volver al inicio (T1 · C1)? (3 vistos)', despues: { status: 'Mirando', T: 1, E: 1, vistos: 3, offset: antes.interleave_offset }, trasVer1: 4 },
         obtenido: { mensaje: al[0] && al[0].mensaje, despues: { status: despues.status, T: despues.current_season, E: despues.current_episode, vistos: motorCola.watchedCount(despues), offset: despues.interleave_offset }, trasVer1: (await E.estado(cat, 'R')).vistos },
     }]);
 }

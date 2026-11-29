@@ -153,22 +153,29 @@ const CASOS = [
         id: 'C10', titulo: 'Punto de inicio: T0C1, T1C0 (estado Nueva) y T0C1 con estado Mirando',
         entrada: { formas: ['Nueva T0C1', 'Nueva T1C0', 'Mirando T0C1'] },
         actual: {
-            nuevaT0C1: { guardado: { T: 0, E: 1, inicialT: 0, inicialE: 1 }, colaPrimero: 'A·T1E1', vistos: 0 },
-            nuevaT1C0: { guardado: { T: 1, E: 0, inicialT: 1, inicialE: 0 }, colaPrimero: 'B·T1E1', vistos: 0 },
-            mirandoT0C1: { alerta: 'Temporada fuera de rango', guardada: false },
+            nuevaT0C1: { alerta: 'El punto de inicio (T0 · C1) no existe en la serie. Elige otro en «Empieza en».', guardada: false },
+            nuevaT1C0: { alerta: 'El punto de inicio (T1 · C0) no existe en la serie. Elige otro en «Empieza en».', guardada: false },
+            mirandoT0C1: { alerta: 'El punto de inicio (T0 · C1) no existe en la serie. Elige otro en «Empieza en».', guardada: false },
             temporadasDelFormulario: 'numeradas desde 1',
         },
-        comportamiento: 'no hay temporada 0 ni capítulo 0 reales: con estado Nueva se guardan sin validar pero la cola y el conteo los tratan como T1E1; con Mirando se rechazan; las temporadas del formulario empiezan en 1',
+        comportamiento: 'desde la 7.6a el punto de inicio se valida contra la estructura con cualquier estado: sin la fila de la temporada 0 o sin la marca de capítulo 0, T0C1 y T1C0 no existen y se rechazan (con T0 y C0 reales funcionan: probar-fase7-6a); las temporadas del formulario siguen empezando en 1',
     },
     {
         id: 'C11', titulo: 'Volver a ver (Reiniciar)',
         entrada: { casos: ['Terminado 1×3', 'empezada en T2E1 (2×2)', 'En espera 1×3'] },
         actual: {
             desdeTerminado: { cycleOffset: 3, T: 1, E: 1, status: 'Mirando', vistosAntes: 3, vistosDespues: 3, inicial: 'T1E1' },
-            empezadaEnT2: { vistosAntes: 2, cycleOffset: 2, inicial: 'T2E1', vistosTrasVerT1Completa: 4 },
+            empezadaEnT2: {
+                vistosAntes: 2, cycleOffset: 2, inicial: 'T2E1',
+                pasos: [
+                    { accion: 'reiniciar', puntero: 'T2E1', estado: 'Mirando', vistos: 2, hoja: null },
+                    { accion: 'marcar', puntero: 'T2E2', estado: 'Mirando', vistos: 3, hoja: null },
+                    { accion: 'marcar', puntero: 'T2E2', estado: 'Mirando', vistos: 3, hoja: { titulo: '¡Completada!', botones: ['En espera', 'Terminado', 'Cancelar'] } },
+                ],
+            },
             desdeEnEspera: { vistosAntes: 3, cycleOffset: 2, vistosDespues: 3 },
         },
-        comportamiento: 'Reiniciar vuelve a T1E1 en "Mirando" sin tocar initial_season/episode y sin ganar ni perder vistos (el conteo sale del historial; cycle_offset se sigue escribiendo pero no cuenta): ver de nuevo la parte anterior al inicio sí cuenta y desde "En espera" no se pierde nada',
+        comportamiento: 'desde la 7.6a (H10) Reiniciar vuelve al inicio de la vuelta (initial_*: T1E1, o T2E1 si empezó ahí) en "Mirando", sin ganar ni perder vistos (el conteo sale del historial; cycle_offset se sigue escribiendo pero no cuenta): la parte anterior al inicio no se vuelve a ver: marcar = T2E1 (3 vistos) y después el último, T2E2, que sigue mostrando la hoja «¡Completada!» con En espera / Terminado (C6); sin elegir destino no se marca, así que quedan 3 (antes de la 7.6a Reiniciar iba a T1E1 y las dos marcas eran T1E1 y T1E2, 4 vistos); desde "En espera" no se pierde nada',
     },
     {
         id: 'C12', titulo: 'Límite de series activas (series_count)',
@@ -643,22 +650,19 @@ const ESCENARIOS = {
     async C10() {
         const E = await nuevoEntorno();
         const cat = await E.crearCategoria({});
-        const guardado = (s) => ({ T: s.current_season, E: s.current_episode, inicialT: s.initial_season, inicialE: s.initial_episode });
-        await E.agregarSerie(cat, { name: 'A', temporadas: [3], status: 'Nueva', T: '0', E: '1' });
-        await E.agregarSerie(cat, { name: 'B', temporadas: [3], status: 'Nueva', T: '1', E: '0' });
+        // 7.6a: el inicio se valida contra la estructura (sin fila T0 ni marca de C0, no existen).
+        const ra = await E.agregarSerie(cat, { name: 'A', temporadas: [3], status: 'Nueva', T: '0', E: '1' });
+        const rb = await E.agregarSerie(cat, { name: 'B', temporadas: [3], status: 'Nueva', T: '1', E: '0' });
         const r = await E.agregarSerie(cat, { name: 'C', temporadas: [3], status: 'Mirando', T: '0', E: '1' });
         const lista = await E.cargarLista(cat);
-        const { items } = await E.cola(cat);
-        const a = lista.find((s) => s.name === 'A'), b = lista.find((s) => s.name === 'B');
-        const primero = (n) => { const it = items.find((i) => i.seriesName === n); return it ? etiqueta(it) : null; };
         // "+ Temporada" REAL del formulario sobre una lista vacía: ¿con qué número empieza?
         // (Antes de la 7.3 se miraba el texto de handleAddSeason; ahora llama a appendSeasonRow.)
         let filas = null;
         const handleAddSeason = instanciar(extraer(PANTALLA.detalle, 'handleAddSeason'), { seasons: [], setSeasons: (v) => { filas = v; } });
         handleAddSeason();
         return {
-            nuevaT0C1: { guardado: guardado(a), colaPrimero: primero('A'), vistos: vistosDe(a) },
-            nuevaT1C0: { guardado: guardado(b), colaPrimero: primero('B'), vistos: vistosDe(b) },
+            nuevaT0C1: { alerta: ra.mensajes[0] || null, guardada: lista.some((s) => s.name === 'A') },
+            nuevaT1C0: { alerta: rb.mensajes[0] || null, guardada: lista.some((s) => s.name === 'B') },
             mirandoT0C1: { alerta: r.mensajes[0] || null, guardada: lista.some((s) => s.name === 'C') },
             temporadasDelFormulario: filas && filas.length === 1 && filas[0].number === 1 ? 'numeradas desde 1' : 'otra',
         };
@@ -685,8 +689,14 @@ const ESCENARIOS = {
         await E.reiniciar(cat, 'M');
         s = await E.serie(cat, 'M');
         const cyc = s.cycle_offset;
-        await E.marcar(cat, 'M'); await E.marcar(cat, 'M'); // T1 completa (2 caps) de nuevo
-        const empezadaEnT2 = { vistosAntes: vB, cycleOffset: cyc, inicial: `T${s.initial_season}E${s.initial_episode}`, vistosTrasVerT1Completa: vistosDe(await E.serie(cat, 'M')) };
+        // 7.6a (H10): vuelve a T2E1. Paso a paso: puntero, estado y vistos tras cada acción, y la hoja
+        // que sale al marcar (el último capítulo, T2E2, sigue pidiendo En espera / Terminado: C6; el
+        // arnés no elige destino, así que ese capítulo queda sin marcar).
+        const paso = async (accion, hoja = null) => { const x = await E.serie(cat, 'M'); return { accion, puntero: `T${x.current_season}E${x.current_episode}`, estado: x.status, vistos: vistosDe(x), hoja }; };
+        const pasos = [await paso('reiniciar')];
+        pasos.push(await paso('marcar', await E.marcar(cat, 'M')));
+        pasos.push(await paso('marcar', await E.marcar(cat, 'M')));
+        const empezadaEnT2 = { vistosAntes: vB, cycleOffset: cyc, inicial: `T${s.initial_season}E${s.initial_episode}`, pasos };
         // c) desde En espera
         E = await nuevoEntorno();
         cat = await E.crearCategoria({});
