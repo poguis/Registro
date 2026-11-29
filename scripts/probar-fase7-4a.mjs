@@ -243,7 +243,10 @@ async function entorno(uid = UID) {
         const pend = pantalla || await registro(cat);
         const item = pv.items.find((i) => i.seriesName === nombre && i.season === s && i.episode === e);
         if (!item) throw new Error(`${nombre} T${s}E${e} no está en vistos`);
-        const onUnmarkWatched = instanciar(extraer(v.registro, 'onUnmarkWatched'), { rawSeries: pend.raw, db: espia.db, loadData: pantalla ? pantalla.loadData : pv.loadData });
+        // 7.6b (P4): onUnmarkWatched usa informar (la guarda de la vuelta anterior); estos casos nunca
+        // la disparan (desmarcan dentro de la vuelta actual), así que el stub solo registra.
+        const A = crearAlert();
+        const onUnmarkWatched = instanciar(extraer(v.registro, 'onUnmarkWatched'), { rawSeries: pend.raw, db: espia.db, loadData: pantalla ? pantalla.loadData : pv.loadData, ...hojasDesdeAlert(A.Alert) });
         await quiet(async () => { await onUnmarkWatched(item); await espia.asentar(); });
     };
 

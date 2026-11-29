@@ -6,6 +6,10 @@ import { defaultStart, isValidEpisode, startLocked, startOf, structureFromRows }
 export {
     structureFromRows, isValidEpisode, defaultStart, startOf, isBeforeStart, startLocked, chapterNumbers, chapterCellState, progressFromStart,
 } from './start';
+// 7.6b: «Reanudar» (Continuar / Volver a ver), con el mismo criterio de reexportación.
+export {
+    canResume, decideContinue, defaultRewatchStart, decideRewatch, resumePlacement, canUnmarkFromRegistry,
+} from './resume';
 
 // Decisiones puras del detalle de una categoría, compartidas por SeriesDetailScreen (video) y
 // ReadingDetailScreen (lectura). Sin React, SQLite, Alert ni db; la fecha entra como parámetro.
@@ -185,7 +189,7 @@ export const toggleEpisodeZero = (seasons: Row[], number: number): Row[] =>
     seasons.map((s) => (Number(s.number) === number ? { ...s, zero: !s.zero } : s));
 
 export type ChapterTapPlan =
-    | { kind: 'forward'; episodes: EpisodeRef[]; pointer: EpisodeRef; isFinal: boolean; status: string }
+    | { kind: 'forward'; episodes: EpisodeRef[]; pointer: EpisodeRef; isFinal: boolean; status: string; reopens: boolean }
     | { kind: 'backward'; episodes: EpisodeRef[]; pointer: EpisodeRef; status: string }
     | { kind: 'antes'; start: EpisodeRef }
     | { kind: 'none' };
@@ -198,6 +202,9 @@ export type ChapterTapPlan =
 // anterior al siguiente; el puntero queda en el tocado y una serie cerrada vuelve a Mirando.
 // 7.6a (H3): tocar un capítulo anterior al inicio de la vuelta no cambia nada ('antes', la pantalla
 // avisa); por eso desmarcar nunca pasa del inicio (protege las filas de vueltas anteriores, 7.6b).
+// 7.6b (P2): `reopens` = hacia adelante desde En espera / Terminado sin llegar al último (la serie
+// vuelve a Mirando): la pantalla la trata como «Continuar» (límite H9 y colocación H8). Si llega al
+// último y se elige En espera o Terminado, no vuelve a la cola y no se coloca.
 export function planChapterTap(series: Row, sNum: number, eNum: number): ChapterTapPlan {
     const start = startOf(series);
     const tapped: EpisodeRef = { season: sNum, episode: eNum };
@@ -211,8 +218,8 @@ export function planChapterTap(series: Row, sNum: number, eNum: number): Chapter
         if (episodes.length === 0) return { kind: 'none' };
         const after = nextEpisode(series, sNum, eNum);
         return after
-            ? { kind: 'forward', episodes, pointer: after, isFinal: false, status: 'Mirando' }
-            : { kind: 'forward', episodes, pointer: tapped, isFinal: true, status: 'Mirando' };
+            ? { kind: 'forward', episodes, pointer: after, isFinal: false, status: 'Mirando', reopens: closed }
+            : { kind: 'forward', episodes, pointer: tapped, isFinal: true, status: 'Mirando', reopens: false };
     }
     // Hacia atrás: hasta el anterior al siguiente (si no hay siguiente, hasta el puntero incluido).
     let episodes = episodesInRange(series, tapped, next || pointer);

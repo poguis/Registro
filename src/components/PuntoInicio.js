@@ -16,12 +16,14 @@ import { chapterNumbers } from '../entertainment/start';
 //   temporadas: [{ season_number, episode_count, has_episode_zero }] (la estructura del formulario)
 //   valor: { season, episode }      onCambiar(ref)      bloqueado: boolean
 //   etiqueta(ref) → texto («T1 · C1» / «Parte 1 · Tomo 1»)   etiquetaTemporada(n) → «T0» / «Parte 0»
+//   abiertoInicial (7.6b, P6): el panel empieza desplegado (la hoja «Volver a ver», H19); por
+//   defecto, plegado (el formulario no cambia).
 
 const PASO = 120; // capítulos que se dibujan de una vez; «Más…» suma otros tantos
 
-export default function PuntoInicio({ temporadas, valor, onCambiar, bloqueado, etiqueta, etiquetaTemporada }) {
+export default function PuntoInicio({ temporadas, valor, onCambiar, bloqueado, etiqueta, etiquetaTemporada, abiertoInicial = false }) {
     const { theme } = useTheme();
-    const [abierto, setAbierto] = useState(false);
+    const [abierto, setAbierto] = useState(!!abiertoInicial);
     const [visibles, setVisibles] = useState(PASO);
 
     // Atrás cierra primero el panel abierto (App.js no cambia).

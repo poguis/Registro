@@ -595,6 +595,19 @@ class DatabaseService {
         }
     }
 
+    // Fase 7.6b — «Reanudar» una serie En espera / Terminado («Continuar» o «Volver a ver»), en UNA
+    // transacción y una escritura de la serie. plan = { mode: 'continue' | 'rewatch', pointer,
+    // interleaveOffset }.
+    async resumeSeries(seriesId, plan) {
+        if (!this.db) await this.init();
+        try {
+            await mutate(() => series.resumeSeries(seriesId, plan));
+            return ok();
+        } catch (error) {
+            return failed('Error resuming series:', error);
+        }
+    }
+
     // Fase 7.4a — vistos de una categoría desde el historial (una consulta).
     async getCategoryWatchedTotal(categoryId) {
         if (!this.db) await this.init();
@@ -932,7 +945,7 @@ export const QUEUED_MUTATIONS = [
     'addService', 'updateService', 'deleteService', 'toggleServiceStatus',
     'addEntertainmentCategory', 'pauseCategory', 'resumeCategory', 'updateEntertainmentCategory', 'deleteEntertainmentCategory',
     'addSeriesWithSeasons', 'updateSeriesWithSeasons', 'updateSeriesSortOrder', 'updateSeriesProgress', 'restartSeries', 'deleteSeries',
-    'markEpisodesWatched', 'unmarkEpisodes',
+    'markEpisodesWatched', 'unmarkEpisodes', 'resumeSeries',
     'addHistory', 'removeHistory', 'addReadingHistory', 'removeReadingHistory',
     'addBacklogItem', 'updateBacklogStatus', 'updateBacklogItem', 'deleteBacklogItem',
     'createBacklogTag', 'renameBacklogTag', 'deleteBacklogTag',

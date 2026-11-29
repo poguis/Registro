@@ -227,6 +227,17 @@ async function upsertSeasons(userId: string, seriesId: string, seasonsData: Seas
 // `link`: serie sin vínculo, como en la 1.3.9. Todo en la transacción del llamador.
 export type SeriesLink = { backlogId: string } | { newTitle: NewTitle } | null | undefined;
 
+// sort_order para ir al final de la lista (R9): MAX + 1 sobre TODAS las series vivas de la
+// categoría, en cualquier estado. Lo usan el alta y, desde la 7.6b, «Reanudar» (H8) y la grilla
+// que reabre una serie cerrada (P2).
+async function nextSortOrder(categoryId: string): Promise<number> {
+    const maxOrder = await db().getFirstAsync<Row>(
+        'SELECT MAX(sort_order) AS maxOrder FROM series WHERE category_id = ? AND deleted_at IS NULL',
+        [categoryId]
+    );
+    return ((maxOrder && maxOrder.maxOrder) || 0) + 1;
+}
+
 export async function addSeriesWithSeasons(seriesData: Row, seasonsData: SeasonInput[], link: SeriesLink = null): Promise<string> {
     const { category_id, name, description, status, current_season, current_episode, total_seasons } = seriesData;
     const userId = await ownerOf('entertainment_categories', category_id);
@@ -245,11 +256,7 @@ export async function addSeriesWithSeasons(seriesData: Row, seasonsData: SeasonI
     } else if (link && 'newTitle' in link && link.newTitle) {
         backlogId = await insertLinkedBacklogTitle(userId, name, link.newTitle);
     }
-    const maxOrder = await db().getFirstAsync<Row>(
-        'SELECT MAX(sort_order) AS maxOrder FROM series WHERE category_id = ? AND deleted_at IS NULL',
-        [category_id]
-    );
-    const nextOrder = ((maxOrder && maxOrder.maxOrder) || 0) + 1;
+    const nextOrder = await nextSortOrder(category_id);
     const seriesId = await insertSeriesRow(userId, {
         category_id, name, description,
         status: normalizeSeriesStatus(status || 'Nueva'),
@@ -308,11 +315,21 @@ export async function updateSeriesProgress(
 
 // Grilla, hacia adelante (Fase 7.4a, R7): una fila de historial por capítulo y el puntero/estado,
 // en la transacción del llamador (la fachada lo envuelve en UNA mutate).
+// 7.6b (P2): con `placement`, la grilla reabrió una serie cerrada: va al final de la vuelta en curso
+// (interleave_offset calculado por la pantalla con resumePlacement y sort_order = MAX + 1), en la
+// misma escritura de la serie.
 export async function markEpisodesWatched(
     seriesId: string, kind: HistoryKind, episodes: { season: number; episode: number }[], timestamp: number,
-    progress: { season: number; episode: number; status: string }
+    progress: { season: number; episode: number; status: string; placement?: { interleaveOffset: number } | null }
 ): Promise<void> {
     await addHistoryRows(kind, seriesId, episodes, timestamp);
+    if (progress.placement) {
+        const row = await db().getFirstAsync<Row>('SELECT category_id FROM series WHERE id = ? AND deleted_at IS NULL', [seriesId]);
+        if (!row) throw new Error('Serie no encontrada');
+        const order = await nextSortOrder(row.category_id);
+        await updateSeriesProgress(seriesId, progress.season, progress.episode, progress.status, order, timestamp, undefined, progress.placement.interleaveOffset);
+        return;
+    }
     await updateSeriesProgress(seriesId, progress.season, progress.episode, progress.status, null, timestamp);
 }
 
@@ -341,6 +358,38 @@ export async function restartSeries(seriesId: string, totalEpisodes: number): Pr
         current_episode: current.initial_episode ?? 1,
         status: 'Mirando',
     });
+}
+
+// «Reanudar» una serie En espera o Terminado (Fase 7.6b, H8 y P8), en la transacción del llamador
+// (la fachada lo envuelve en UNA mutate) y en UNA escritura de la serie (una entrada de outbox; el
+// título vinculado se recalcula en updateSeriesRow, D2):
+//   - 'continue' → Mirando, puntero = el siguiente al último visto; initial_* no cambia;
+//   - 'rewatch'  → Nueva, puntero = initial_* = el inicio elegido; el historial se conserva (H7).
+// Las dos con interleave_offset (resumePlacement) y sort_order = MAX + 1: al final de la vuelta en
+// curso. Si la serie ya no está En espera ni Terminado (doble toque, un cambio que trajo la sync),
+// falla sin escribir. cycle_offset y last_watched_at no cambian (P10).
+export async function resumeSeries(
+    seriesId: string,
+    plan: { mode: 'continue' | 'rewatch'; pointer: { season: number; episode: number }; interleaveOffset: number }
+): Promise<void> {
+    const current = await db().getFirstAsync<Row>('SELECT id, category_id, status FROM series WHERE id = ? AND deleted_at IS NULL', [seriesId]);
+    if (!current) throw new Error('Serie no encontrada');
+    if (current.status !== 'En espera' && current.status !== 'Terminado') throw new Error('La serie ya no está en espera ni terminada');
+    if (plan.mode !== 'continue' && plan.mode !== 'rewatch') throw new Error('Modo de reanudación no válido');
+    if (!plan.pointer || !Number.isInteger(plan.pointer.season) || !Number.isInteger(plan.pointer.episode)) throw new Error('Puntero no válido');
+    if (!Number.isInteger(plan.interleaveOffset)) throw new Error('interleave_offset no válido');
+    const values: Row = {
+        status: plan.mode === 'continue' ? 'Mirando' : 'Nueva',
+        current_season: plan.pointer.season,
+        current_episode: plan.pointer.episode,
+        interleave_offset: plan.interleaveOffset,
+        sort_order: await nextSortOrder(current.category_id),
+    };
+    if (plan.mode === 'rewatch') {
+        values.initial_season = plan.pointer.season;
+        values.initial_episode = plan.pointer.episode;
+    }
+    await updateSeriesRow(seriesId, values);
 }
 
 // Borrado lógico de la serie con sus temporadas e historial (cada fila a la outbox) y, si está

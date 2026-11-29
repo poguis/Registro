@@ -10,6 +10,7 @@ import { calculateBacklog, calculateBacklogV2, getLocalDateString, isDatePaused,
 // Fase 7.3: la cola y la decisión de "marcar visto" viven en el motor puro (src/entertainment/).
 // Fase 7.4a: los vistos salen del historial; la cabecera relee el total de la categoría de la BD.
 import { buildQueue, decideMarkWatched, statusAfterUnmark, watchedCount } from '../entertainment/queue';
+import { canUnmarkFromRegistry } from '../entertainment/seriesDetail';
 
 export default function ChapterRegistryScreen({ user, category, onBack }) {
     const { theme } = useTheme();
@@ -114,6 +115,12 @@ export default function ChapterRegistryScreen({ user, category, onBack }) {
     const onUnmarkWatched = async (item) => {
         // R8: si la serie estaba En espera o Terminado, vuelve a Mirando.
         const series = rawSeries.find(s => s.s_id === item.seriesId);
+        // 7.6b (P4): solo un capítulo de la vuelta actual (entre el inicio y el último visto); uno de
+        // una vuelta anterior (tras «Volver a ver» o «Reiniciar») se conserva (H7) y no cambia nada.
+        if (!canUnmarkFromRegistry(series, { season: item.season, episode: item.episode })) {
+            informar('Vuelta anterior', 'Ese capítulo es de una vuelta anterior y se conserva.');
+            return;
+        }
         const status = series ? statusAfterUnmark(series.status) : null;
         await db.removeHistory(item.seriesId, item.season, item.episode);
         const res = await db.updateSeriesProgress(item.seriesId, item.season, item.episode, status, null, 0);

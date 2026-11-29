@@ -123,8 +123,12 @@ const CASOS = [
             tocarCap20: { status: 'Mirando', T: 6, E: 20, vistos: 119, colaPrimero: 'Serie·T6E20' },
             conT7: { status: 'Terminado', T: 6, E: 20, total: 7, vistos: 120, enCola: false },
             tocarT7C1: { status: 'Mirando', T: 7, E: 2, vistos: 121, colaPrimero: 'Serie·T7E2' },
+            // 7.6b (O3): «Reanudar» → «Continuar».
+            sinNuevos: { alertas: ['Reanudar', 'No hay capítulos nuevos'], status: 'Terminado' },
+            continuar21: { alertas: ['Reanudar', 'Sigue en T6 · C21'], status: 'Mirando', T: 6, E: 21, vistos: 120, enCola: true },
+            continuarT7: { alertas: ['Reanudar', 'Sigue en T7 · C1'], status: 'Mirando', T: 7, E: 1, vistos: 120, enCola: true },
         },
-        comportamiento: 'editar una serie terminada no la reanuda (sigue Terminado y fuera de la cola); tocar un capítulo en la grilla marca vistos hasta él (el 21 cierra la serie otra vez y suma 1; el C1 de una T7 nueva suma 1 y deja la serie en T7E2) y tocar uno ya visto pide confirmación y lo desmarca (−1, vuelve a Mirando)',
+        comportamiento: 'editar una serie terminada no la reanuda (sigue Terminado y fuera de la cola); tocar un capítulo en la grilla marca vistos hasta él (el 21 cierra la serie otra vez y suma 1; el C1 de una T7 nueva suma 1 y deja la serie en T7E2) y tocar uno ya visto pide confirmación y lo desmarca (−1, vuelve a Mirando). Desde la 7.6b, «Reanudar» → «Continuar» la reanuda sin tocar los vistos: sin capítulos nuevos ofrece editarla («No hay capítulos nuevos»); con el 21, sigue en T6E21; con una T7 nueva, en T7E1 (las dos en Mirando y en la cola)',
     },
     {
         id: 'C8', titulo: 'Lectura: obra de 2 partes × 2 tomos, frecuencia 2 por día; y "1 cada 3 días"',
@@ -416,11 +420,35 @@ async function nuevoEntorno() {
         await A.esperar();
     };
 
+    // «Reanudar» de una tarjeta de En espera / Terminado (7.6b: handleResume y continueSeries reales).
+    // `eleccion` es una lista de botones (p. ej. ['Continuar'] o ['Continuar', 'Cancelar']).
+    const reanudar = async (cat, nombreSerie, eleccion) => {
+        const originalList = await cargarLista(cat);
+        const s = originalList.find((x) => x.name === nombreSerie);
+        const A = crearAlert();
+        A.elegir(eleccion);
+        const recarga = crearRecarga();
+        const espera = recarga.esperar();
+        const hojas = hojasDesdeAlert(A.Alert);
+        const continueSeries = instanciar(extraer(PANTALLA.detalle, 'continueSeries'), {
+            originalList, db, ...hojas, handleEdit: () => {}, setCurrentStatusTab: () => {}, fetchSeries: recarga.fn,
+        });
+        const handleResume = instanciar(extraer(PANTALLA.detalle, 'handleResume'), {
+            resumeBusy: { current: false }, originalList, category: cat, currentCategory: cat, ...hojas, continueSeries, setRewatchSeries: () => {},
+        });
+        await quiet(() => handleResume(s));
+        const alertas = A.registro.map((a) => a.titulo);
+        if (alertas.some((t) => t && t.startsWith('Sigue en'))) await quiet(() => espera);
+        else espera.catch(() => {});
+        await A.esperar();
+        return alertas;
+    };
+
     // Atraso que muestra el Registro (7.4a): meta de la categoría − vistos leídos de la BD.
     const totalCategoria = async (cat) => (ok(await db.getCategoryWatchedTotal(cat.id), 'getCategoryWatchedTotal')).total;
     const atrasoRegistro = async (cat) => calculateBacklog(await categoria(cat.id), await totalCategoria(cat)).backlogItems;
 
-    return { db, user, crearCategoria, categoria, cargarLista, watchlist, cola, agregarSerie, marcar, verEnOrden, serie, resumen, tocarCapitulo, pausarSerie, reiniciar, ok, totalCategoria, atrasoRegistro };
+    return { db, user, crearCategoria, categoria, cargarLista, watchlist, cola, agregarSerie, marcar, verEnOrden, serie, resumen, tocarCapitulo, pausarSerie, reiniciar, reanudar, ok, totalCategoria, atrasoRegistro };
 }
 
 const progreso = (lista) => Object.fromEntries(lista.map((s) => [s.name, vistosDe(s) + (s.interleave_offset || 0)]));
@@ -583,6 +611,19 @@ const ESCENARIOS = {
         await E.tocarCapitulo(cat, 'Serie', 7, 1);
         const trasT7 = corto(await E.resumen(cat, 'Serie'));
         const colaT7 = (await E.cola(cat)).items[0];
+        // 7.6b (O3): «Reanudar» → «Continuar». Sin capítulos nuevos, la hoja H6 (aquí se cancela);
+        // con el 21 en la T6, sigue en T6E21; con una T7 nueva, en T7E1. Los vistos no cambian.
+        ({ E, cat, s } = await preparar());
+        const alertasSinNuevos = await E.reanudar(cat, 'Serie', ['Continuar', 'Cancelar']);
+        const sinNuevos = { alertas: alertasSinNuevos, status: (await E.serie(cat, 'Serie')).status };
+        ({ E, cat, s } = await preparar());
+        await E.agregarSerie(cat, { name: 'Serie', temporadas: [20, 20, 20, 20, 20, 21], status: 'Terminado', T: 6, E: 20, editar: s.id });
+        const alertas21 = await E.reanudar(cat, 'Serie', ['Continuar']);
+        const continuar21 = { alertas: alertas21, ...corto(await E.resumen(cat, 'Serie')), enCola: (await E.resumen(cat, 'Serie')).enCola };
+        ({ E, cat, s } = await preparar());
+        await E.agregarSerie(cat, { name: 'Serie', temporadas: [20, 20, 20, 20, 20, 20, 10], status: 'Terminado', T: 6, E: 20, editar: s.id });
+        const alertasT7 = await E.reanudar(cat, 'Serie', ['Continuar']);
+        const continuarT7 = { alertas: alertasT7, ...corto(await E.resumen(cat, 'Serie')), enCola: (await E.resumen(cat, 'Serie')).enCola };
         return {
             terminada,
             con21: { status: con21.status, T: con21.T, E: con21.E, total: con21.total, vistos: con21.vistos, enCola: con21.enCola },
@@ -590,6 +631,9 @@ const ESCENARIOS = {
             tocarCap20: { ...tras20, colaPrimero: cola20 ? etiqueta(cola20) : null },
             conT7: { status: conT7r.status, T: conT7r.T, E: conT7r.E, total: s7.total_seasons, vistos: conT7r.vistos, enCola: conT7r.enCola },
             tocarT7C1: { ...trasT7, colaPrimero: colaT7 ? etiqueta(colaT7) : null },
+            sinNuevos,
+            continuar21,
+            continuarT7,
         };
     },
 

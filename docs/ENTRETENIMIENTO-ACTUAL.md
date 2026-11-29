@@ -111,7 +111,7 @@ Las mismas columnas, con otros nombres: **temporada = "Parte" y capítulo = "Tom
 - Con En espera o Terminado: se guarda el historial, el puntero queda en el último capítulo, la serie sale de la cola y el conteo suma +1.
 - Con Cancelar no se guarda nada.
 
-**Reanudar (capítulos o temporadas nuevas)** (**C7**): no hay un "reanudar".
+**Reanudar (capítulos o temporadas nuevas)** (**C7**): no hay un "reanudar". **Corregido en la 7.6b:** botón «Reanudar» en las tarjetas de En espera y Terminado → «Continuar» (capítulo siguiente al último visto) o «Volver a ver» (desde el inicio elegido, con el historial conservado); ver `claude/DISENO-ENTRETENIMIENTO.md`, Decisiones de la 7.6 (H5–H10, H16–H19). Lo que sigue describe el comportamiento anterior.
 - Al editar una serie terminada para agregar el capítulo 21 a la T6, o una T7, la serie **sigue en Terminado y fuera de la cola** (`series.ts:83-97` no toca el estado).
 - **Capítulo nuevo en la última temporada:** la única vía es la grilla. Tocar el 21 lo da por **visto** (vuelve a preguntar En espera o Terminado; el conteo pasa de 120 a 121). Tocar el 20 lo deja en Mirando y lo marca como **no visto** (el conteo baja a 119).
 - **Temporada nueva:** sí funciona tocando su C1. La serie pasa a Mirando en T7E1, con el conteo intacto (120) y T7E1 primera en la cola.
@@ -208,8 +208,8 @@ El orden manual (↑↓) solo cambia `sort_order`, que desempata dentro de una v
 | Vincular Pendiente ↔ series/lectura (serie nueva aparece en Pendiente como Mirando; Pendiente ya no cambia estados) | **No existe.** Son tablas y pantallas independientes; tampoco hoy Pendiente cambia el estado de una serie | `migration2.ts:145-155`; **C13** |
 | Punto de inicio elegible (T1C1, T1C0, T0C1…) | **Parcial.** Se puede empezar en cualquier TxCy ≥ 1; T0 y C0 no existen (se guardan pero se tratan como 1) | **C10**; `ChapterRegistryScreen.js:110` |
 | Al terminar la última temporada: Terminar o En espera | **Existe** (la alerta ofrece En espera, Terminado o Cancelar) | **C6**; `ChapterRegistryScreen.js:141-146` |
-| Reanudar desde Terminado/En espera: capítulos nuevos → siguiente capítulo | **No existe correctamente.** Editar no reanuda; tocar el capítulo nuevo lo da por visto y tocar el anterior lo desmarca | **C7** |
-| Reanudar: temporada nueva → su C1 | **Parcial.** Editar no reanuda; hay que tocar T(n+1)C1 en la grilla (así sí queda bien) | **C7** |
+| Reanudar desde Terminado/En espera: capítulos nuevos → siguiente capítulo | **No existe correctamente.** Editar no reanuda; tocar el capítulo nuevo lo da por visto y tocar el anterior lo desmarca. **Corregido en la 7.6b** («Reanudar» → «Continuar») | **C7** |
+| Reanudar: temporada nueva → su C1 | **Parcial.** Editar no reanuda; hay que tocar T(n+1)C1 en la grilla (así sí queda bien). **Corregido en la 7.6b** («Continuar» → T(n+1)C1, o C0 si la tiene) | **C7** |
 | Volver a ver en la misma categoría | **Parcial.** "Reiniciar" lo hace, pero con errores de conteo (inicio a mitad, desde En espera) | **C11**; punto 10 |
 | Serie que entra a mitad de ciclo → al final del ciclo actual, sin salir atrasada | **Parcial.** No genera atraso, pero entra al final del ciclo **siguiente** | **C2** |
 | Lectura por capítulos (tomo opcional) | **No existe.** La unidad es el tomo y la "parte" ocupa el lugar de la temporada | punto 6; **C8** |
@@ -224,7 +224,7 @@ El orden manual (↑↓) solo cambia `sort_order`, que desempata dentro de una v
 | R1 | El registro de capítulos no cuenta el progreso de las series **pausadas**: `getFullWatchlist` excluye 'Pausado' | `series.ts:159`, `ChapterRegistryScreen.js:74`; **C3** (10 frente a 12) | Más atraso en el registro que en el detalle y la lista mientras haya una serie pausada. **Corregido en la 7.4a.** |
 | R2 | `series_count = 0` bloquea toda serie nueva, aunque el esquema (`migration2.ts:92`) y el formulario digan "0 = sin límite". Además, al reabrir el formulario el 0 se muestra vacío y al guardar pasa a NULL | `SeriesDetailScreen.js:220-224`, `SeriesAnimeScreen.js:194,239,627`; **C12** | Una categoría con 0 no admite series hasta volver a editarla. **Corregido en la 7.4a.** |
 | R3 | Frecuencia (lectura) y fecha de inicio sin historial | `entertainment.ts:182-190`; **C9** | Cambiar el ritmo de lectura reescribe atraso y adelanto pasados. **Corregido en la 7.4b.** |
-| R4 | Reanudar un capítulo nuevo de la última temporada no tiene vía correcta | **C7** | El capítulo queda visto sin verlo, o el anterior pierde su "visto" |
+| R4 | Reanudar un capítulo nuevo de la última temporada no tiene vía correcta | **C7** | El capítulo queda visto sin verlo, o el anterior pierde su "visto". **Corregido en la 7.6b** («Reanudar» → «Continuar»). |
 | R5 | Reiniciar no actualiza `initial_season`/`initial_episode` | `series.ts:126-131`; **C11** | Si la serie empezó a mitad, ver de nuevo lo anterior al inicio no cuenta (2 → 2 tras ver la T1 completa). **Corregido en la 7.4a.** |
 | R6 | Reiniciar desde 'En espera' pierde 1: `handleRestart` solo suma +1 si es Terminado, pero el conteo sumaba +1 también en En espera | `SeriesDetailScreen.js:313`, `backlogUtils.js:215`; **C11** (3 → 2) | La categoría pierde un capítulo de progreso. **Corregido en la 7.4a.** |
 | R7 | La grilla del detalle mueve el puntero sin escribir historial | `SeriesDetailScreen.js:284-293` | El historial (Registro → vistos) y el conteo pueden no coincidir. **Corregido en la 7.4a.** |

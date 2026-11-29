@@ -243,6 +243,12 @@ check('unmarkEpisodes: las 2 filas de la grilla quedan borradas y el puntero en 
     firstOf('SELECT COUNT(*) n FROM watch_history WHERE series_id = ? AND watched_at = ? AND deleted_at IS NOT NULL', ser.id, T_GRID).n === 2
     && firstOf('SELECT current_episode e FROM series WHERE id = ?', ser.id).e === 5);
 await op('markEpisodesWatched (lectura → reading_history)', () => svc.markEpisodesWatched(ser.id, 'reading', [{ season: 1, episode: 8 }], { season: 1, episode: 9, status: 'Mirando' }, 4000));
+// Fase 7.6b — «Reanudar» (Continuar) de una serie Terminado: una escritura de la serie en UNA transacción.
+await quiet(() => svc.updateSeriesProgress(ser.id, 1, 9, 'Terminado'));
+await opFails('resumeSeries', () => svc.resumeSeries(ser.id, { mode: 'continue', pointer: { season: 1, episode: 10 }, interleaveOffset: 0 }));
+await op('resumeSeries (Continuar: Mirando, puntero y sort_order = MAX + 1)', () => svc.resumeSeries(ser.id, { mode: 'continue', pointer: { season: 1, episode: 10 }, interleaveOffset: 0 }));
+check('resumeSeries: Mirando en T1E10 y sort_order = el mayor de la categoría',
+    (() => { const r = firstOf('SELECT status, current_episode e, sort_order o, category_id c FROM series WHERE id = ?', ser.id); const m = firstOf('SELECT MAX(sort_order) m FROM series WHERE category_id = ? AND deleted_at IS NULL', r.c).m; return r.status === 'Mirando' && r.e === 10 && r.o === m; })());
 await op('addSeriesWithSeasons', () => svc.addSeriesWithSeasons({ category_id: cat.id, name: 'Nueva', description: null, status: 'Nueva', current_season: 1, current_episode: 1, total_seasons: 2 }, [{ season_number: 1, episode_count: 4 }, { season_number: 2, episode_count: 4 }]));
 const newCat = await op('addEntertainmentCategory', () => svc.addEntertainmentCategory(user, { name: 'Cat', type: 'reading', startDate: '2026-01-01', daysOfWeek: { Friday: 1 }, frequency: 0, seriesCount: 0, description: null }));
 await op('deleteSeries (cascada a temporadas e historial)', () => svc.deleteSeries(ser.id));

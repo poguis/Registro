@@ -674,7 +674,10 @@ seccion(`11. Compatibilidad a (la 1.4.7, ${REF_VIEJA}, contra el servidor CON la
 seccion('12. Versión');
 {
     const app = JSON.parse(leer('app.json')).expo;
-    check('versión 1.4.8 / versionCode 22', app.version === '1.4.8' && app.android.versionCode === 22, `${app.version} / ${app.android.versionCode}`);
+    // Desde la 7.6b la versión sube: aquí basta que sea al menos la de esta subfase (1.4.8 / 22).
+    const [ma, mi, pa] = String(app.version).split('.').map(Number);
+    const versionNum = ma * 1000000 + mi * 1000 + pa;
+    check('versión al menos 1.4.8 / versionCode 22', versionNum >= 1004008 && app.android.versionCode >= 22, `${app.version} / ${app.android.versionCode}`);
 }
 
 try { rmSync(WORK, { recursive: true, force: true }); } catch { /* conexiones abiertas en Windows */ }

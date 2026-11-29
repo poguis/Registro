@@ -12,7 +12,8 @@ import {
 //   que desde la 7.4a no contaban; cambia su significado). Por defecto T1 C1 (H2).
 // - Los capítulos anteriores al inicio no cuentan: en la grilla se ven atenuados y el % de la
 //   tarjeta se calcula desde el inicio.
-// - El inicio solo se edita mientras la serie no tenga vistos (H4: watched_count = 0).
+// - El inicio solo se edita mientras la serie no tenga vistos (H4: watched_count = 0) o siga en
+//   Nueva (H16, 7.6b: tras «Volver a ver»).
 
 type Row = Record<string, any>;
 
@@ -65,10 +66,10 @@ export function startOf(series: Row): EpisodeRef {
 // ¿El capítulo está antes del inicio? (no cuenta; en la grilla se ve atenuado).
 export const isBeforeStart = (series: Row, ref: EpisodeRef): boolean => isBefore(ref, startOf(series));
 
-// H4: el inicio se puede cambiar solo mientras la serie no tenga vistos (filas de historial).
-// Nota para la 7.6b: tras «Volver a ver», el historial de la vuelta anterior lo bloquearía; la 7.6b
-// decide si el bloqueo depende solo de la vuelta actual.
-export const startLocked = (series: Row): boolean => watchedCount(series) > 0;
+// H4 + H16 (7.6b): el inicio se puede cambiar mientras la serie no tenga vistos O siga en Nueva (sin
+// vistos en la vuelta actual: tras «Volver a ver» el historial de la vuelta anterior se conserva y no
+// lo bloquea). Para una serie nueva da lo mismo que la regla de la 7.6a.
+export const startLocked = (series: Row): boolean => watchedCount(series) > 0 && series.status !== 'Nueva';
 
 // Números de capítulo de una temporada, en orden: 0..N con la marca, 1..N sin ella.
 export function chapterNumbers(season: Row): number[] {
@@ -80,12 +81,15 @@ export function chapterNumbers(season: Row): number[] {
 
 export type CellState = 'antes' | 'visto' | 'actual' | 'pendiente';
 
-// Estado de una celda de la grilla de progreso: la regla de antes (visto = antes del puntero, o
-// todo si está Terminado; actual = el puntero si no está Terminado) más la capa "antes del inicio".
+// Estado de una celda de la grilla de progreso: la regla de antes (visto = antes del puntero; actual =
+// el puntero si no está Terminado) más la capa "antes del inicio".
+// 7.6b (ajuste 2): en Terminado el puntero es el último visto, así que visto = hasta el puntero
+// (incluido) y lo que va después (capítulos agregados al editarla) se ve pendiente; antes, todo se
+// pintaba visto. Con la serie en el último capítulo da lo mismo que antes.
 export function chapterCellState(series: Row, s: number, e: number): CellState {
     const ref = { season: s, episode: e };
     if (isBeforeStart(series, ref)) return 'antes';
-    if (series.status === 'Terminado') return 'visto';
+    if (series.status === 'Terminado') return isBefore(pointerOf(series), ref) ? 'pendiente' : 'visto';
     const ptr = pointerOf(series);
     if (isBefore(ref, ptr)) return 'visto';
     if (ptr.season === s && ptr.episode === e) return 'actual';
@@ -98,18 +102,17 @@ const totalEpisodes = (series: Row): number =>
 
 // % de la tarjeta desde el inicio (H3). El puntero es el siguiente capítulo; en En espera y
 // Terminado es el último visto (P4: en En espera ahora también cuenta). null sin temporadas.
+// 7.6b (ajuste 2): Terminado se cuenta como En espera (hasta el puntero, incluido), así que los
+// capítulos agregados al editarla bajan el % (1×3 → 1×4: 75 % (3/4)); antes quedaba en 100 %.
 export function progressFromStart(series: Row): { done: number; total: number; percent: number } | null {
     if (!hasSeasonRows(series)) return null;
     const start = startOf(series);
     const before = getAbsoluteEpisodeCount(series, start.season, start.episode);
     const total = Math.max(0, totalEpisodes(series) - before);
     if (total === 0) return null;
-    let done: number;
-    if (series.status === 'Terminado') done = total;
-    else {
-        const ptr = pointerOf(series);
-        done = getAbsoluteEpisodeCount(series, ptr.season, ptr.episode) - before + (series.status === 'En espera' ? 1 : 0);
-    }
+    const closed = series.status === 'En espera' || series.status === 'Terminado';
+    const ptr = pointerOf(series);
+    let done = getAbsoluteEpisodeCount(series, ptr.season, ptr.episode) - before + (closed ? 1 : 0);
     done = Math.min(total, Math.max(0, done));
     return { done, total, percent: Math.round((done / total) * 100) };
 }

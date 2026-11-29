@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, TouchableOpacity, StyleSheet, FlatList, Modal, ScrollView } from 'react-native';
 import { useSheet } from '../hooks/useSheet';
 import { Text, TextInput } from '../components/AppText';
@@ -17,9 +17,12 @@ import {
     // Fase 7.6a: punto de inicio (T0 / C0), grilla con los anteriores al inicio atenuados y % desde el inicio.
     toggleSeasonZero, toggleEpisodeZero, formStartContext, episodeLabel, startAfterStructureChange,
     structureFromRows, startOf, chapterNumbers, chapterCellState, progressFromStart,
+    // Fase 7.6b: «Reanudar» (Continuar / Volver a ver) y la colocación al final de la vuelta en curso.
+    canResume, decideContinue, decideRewatch, resumePlacement,
 } from '../entertainment/seriesDetail';
 import { watchedCount } from '../entertainment/queue';
 import PuntoInicio from '../components/PuntoInicio';
+import HojaVolverAVer from '../components/HojaVolverAVer';
 // Fase 7.5: vínculo con Pendiente (alta "De Pendiente" o "Nuevo título"; borrado en los dos lados).
 import { validateNewTitle, SUBTYPE_LABELS, linkedKinds, compatibleBacklogTypes } from '../entertainment/link';
 import PendientePicker from '../components/PendientePicker';
@@ -27,8 +30,12 @@ import HojaConTeclado, { ScrollDeHoja } from '../components/HojaConTeclado';
 
 export default function SeriesDetailScreen({ user, category, onBack, onNavigateRegistry }) {
     const { theme } = useTheme();
-    const { confirm, informar } = useSheet();
+    const { confirm, informar, avisar } = useSheet();
     const [seriesList, setSeriesList] = useState([]);
+    // Fase 7.6b: la serie de la hoja «Volver a ver» (H19) y la guarda contra el doble toque de
+    // «Reanudar» (ajuste 1: mientras el flujo está abierto, otro toque no hace nada).
+    const [rewatchSeries, setRewatchSeries] = useState(null);
+    const resumeBusy = useRef(false);
     const [modalVisible, setModalVisible] = useState(false);
 
     // Form State
@@ -388,9 +395,18 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
             return;
         }
 
+        // 7.6b (P2): tocar hacia adelante una serie En espera / Terminado la reanuda como «Continuar»:
+        // con el límite de activas lleno no marca nada (informar: la grilla es un Modal nativo) y, si
+        // vuelve a Mirando, va al final de la vuelta en curso (colocación H8, en la misma escritura).
+        if (plan.reopens) {
+            const check = canAddSeries(originalList, category);
+            if (!check.ok) { informar('Límite Alcanzado', `Máximo ${check.limit} series activas.`); return; }
+        }
         // Hacia adelante: marca vistos hasta el tocado (una fila de historial por capítulo).
         const mark = async (status) => {
-            const result = await db.markEpisodesWatched(seriesId, category.type, plan.episodes, { ...plan.pointer, status }, Date.now());
+            const progress = { ...plan.pointer, status };
+            if (plan.reopens && status === 'Mirando') progress.placement = resumePlacement(series, originalList, plan.episodes.length);
+            const result = await db.markEpisodesWatched(seriesId, category.type, plan.episodes, progress, Date.now());
             if (result.success) refresh(plan.pointer, status);
         };
         // Más de un capítulo: se confirma antes; con uno, directo.
@@ -444,6 +460,94 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
             fetchSeries();
             setProgressModalVisible(false);
         }
+    };
+
+    // Fase 7.6b — «Reanudar» en las tarjetas de En espera y Terminado (H5, H9, H18). La guarda
+    // (ajuste 1) vale para todo el flujo: la hoja de H5, la de H6, la de H19 y la escritura; otro toque
+    // mientras tanto no hace nada. 'flujo' = H5/H6 o la escritura de «Continuar»; 'hoja' = H19
+    // abierta; 'escribiendo' = la escritura de «Volver a ver».
+    const handleResume = async (item) => {
+        if (resumeBusy.current) return;
+        resumeBusy.current = 'flujo';
+        let sigueEnHoja = false;
+        try {
+            const check = canAddSeries(originalList, currentCategory || category);
+            if (!check.ok) { informar('Límite Alcanzado', `Máximo ${check.limit} series activas.`); return; }
+            const modo = await confirm({
+                titulo: 'Reanudar',
+                mensaje: 'Continúa donde quedó o vuelve a verla desde el inicio que elijas.',
+                acciones: [
+                    { clave: 'continuar', texto: 'Continuar', variante: 'primaria' },
+                    { clave: 'volver', texto: 'Volver a ver', variante: 'secundaria' },
+                    { clave: 'cancelar', texto: 'Cancelar', variante: 'cancelar' },
+                ],
+            });
+            if (modo === 'continuar') await continueSeries(item);
+            else if (modo === 'volver') {
+                resumeBusy.current = 'hoja';
+                sigueEnHoja = true;
+                setRewatchSeries(item);
+            }
+        } finally {
+            if (!sigueEnHoja) resumeBusy.current = false;
+        }
+    };
+
+    // «Continuar» (H6, H8, H17, H18): sin capítulos nuevos ofrece editar la serie (no reanuda sola).
+    const continueSeries = async (item) => {
+        const decision = decideContinue(item);
+        if (decision.kind === 'noNew') {
+            const clave = await confirm({
+                titulo: 'No hay capítulos nuevos',
+                mensaje: 'Agrega capítulos o una temporada y vuelve a tocar «Continuar».',
+                acciones: [
+                    { clave: 'editar', texto: 'Editar serie', variante: 'primaria' },
+                    { clave: 'cancelar', texto: 'Cancelar', variante: 'cancelar' },
+                ],
+            });
+            if (clave === 'editar') handleEdit(item);
+            return;
+        }
+        if (decision.kind !== 'continue') return;
+        const { interleaveOffset } = resumePlacement(item, originalList);
+        const result = await db.resumeSeries(item.id, { mode: 'continue', pointer: decision.pointer, interleaveOffset });
+        if (result.success) {
+            setCurrentStatusTab('Viendo');
+            fetchSeries();
+            avisar({ titulo: `Sigue en ${episodeLabel(decision.pointer)}`, mensaje: item.name });
+        } else {
+            informar('Error', 'No se pudo reanudar');
+        }
+    };
+
+    // Hoja «Volver a ver» (H19): confirmar escribe Nueva con puntero = inicio = el elegido (H7, H8).
+    const confirmRewatch = async (inicio) => {
+        if (resumeBusy.current !== 'hoja' || !rewatchSeries) return;
+        resumeBusy.current = 'escribiendo';
+        const serie = rewatchSeries;
+        const decision = decideRewatch(serie, inicio);
+        let result = null;
+        if (decision.kind === 'rewatch') {
+            const { interleaveOffset } = resumePlacement(serie, originalList);
+            result = await db.resumeSeries(serie.id, { mode: 'rewatch', pointer: decision.pointer, interleaveOffset });
+        }
+        setRewatchSeries(null);
+        resumeBusy.current = false;
+        if (decision.kind === 'error') { informar('Error', `El punto de inicio (${episodeLabel(decision.ref || { season: 1, episode: 1 })}) no existe en la serie.`); return; }
+        if (!result) return;
+        if (result.success) {
+            setCurrentStatusTab('Viendo');
+            fetchSeries();
+        } else {
+            informar('Error', 'No se pudo reanudar');
+        }
+    };
+
+    // Cancelar, el fondo o Atrás (después de plegar el panel): cierra sin cambiar nada.
+    const closeRewatch = () => {
+        if (resumeBusy.current === 'escribiendo') return;
+        setRewatchSeries(null);
+        resumeBusy.current = false;
     };
 
     // "+ Nueva Serie": con el límite alcanzado, el aviso sale antes de abrir el formulario (O1).
@@ -553,6 +657,16 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
                             <View style={[styles.badge, badgeStyle, { marginTop: 0 }]}>
                                 <Text style={[styles.badgeText, { color: tone.fg }]} numberOfLines={1}>{item.status}</Text>
                             </View>
+                            {/* 7.6b (H5): «Reanudar» solo en las tarjetas de En espera y Terminado. */}
+                            {!isViendo && canResume(item) && (
+                                <TouchableOpacity
+                                    accessibilityRole="button"
+                                    onPress={() => handleResume(item)}
+                                    style={[styles.resumeBtn, { backgroundColor: theme.soft }]}
+                                >
+                                    <Text style={[styles.resumeBtnText, { color: theme.accent }]} numberOfLines={1}>Reanudar</Text>
+                                </TouchableOpacity>
+                            )}
                             {isViendo && (
                                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 15, marginLeft: 5 }}>
                                     <TouchableOpacity onPress={() => handleTogglePauseSeries(item)} hitSlop={{top: 10, bottom: 10, left: 10, right: 10}}>
@@ -673,6 +787,15 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
                 onClose={() => setPickerVisible(false)}
             />
 
+            {/* 7.6b (H19): hoja «Volver a ver» con el panel «Empieza en» desplegado. */}
+            <HojaVolverAVer
+                key={rewatchSeries ? rewatchSeries.id : 'ninguna'}
+                visible={!!rewatchSeries}
+                serie={rewatchSeries}
+                onConfirmar={confirmRewatch}
+                onCerrar={closeRewatch}
+            />
+
             {/* Formulario de alta/edición (1.4.3: hoja con teclado; ningún campo queda tapado) */}
             <HojaConTeclado visible={modalVisible} onClose={closeForm} centrada>
                     <View style={[styles.modalContent, styles.formCard, { backgroundColor: theme.surface }]}>
@@ -784,9 +907,13 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
                                 <Text style={[styles.modalTitle, { color: theme.ink, marginBottom: 0, fontSize: 18, lineHeight: 24 }]}>{activeSeries?.name}</Text>
                             </View>
                             <View style={{ flexDirection: 'row', alignItems: 'center', paddingTop: 2, flexShrink: 0 }}>
-                                <TouchableOpacity onPress={handleRestart} style={[styles.restartBtn, { backgroundColor: theme.soft, marginRight: 15 }]}>
-                                    <Text style={{ color: theme.accent, fontFamily: FONT.bold }}>Reiniciar</Text>
-                                </TouchableOpacity>
+                                {/* 7.6b (H10): «Reiniciar» solo para las series en Viendo; en En espera y
+                                    Terminado lo reemplaza «Reanudar» (en la tarjeta). */}
+                                {!canResume(activeSeries) && (
+                                    <TouchableOpacity onPress={handleRestart} style={[styles.restartBtn, { backgroundColor: theme.soft, marginRight: 15 }]}>
+                                        <Text style={{ color: theme.accent, fontFamily: FONT.bold }}>Reiniciar</Text>
+                                    </TouchableOpacity>
+                                )}
                                 <TouchableOpacity onPress={() => setProgressModalVisible(false)} style={{ padding: 5 }}>
                                     <Text style={{ fontSize: 20, color: theme.ink }}>✕</Text>
                                 </TouchableOpacity>
@@ -902,6 +1029,9 @@ const styles = StyleSheet.create({
     gridModalContent: { flex: 0.9, borderRadius: RADIUS.base, padding: 20 },
     gridHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
     restartBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: RADIUS.sm },
+    // 7.6b: botón de texto «Reanudar» de las tarjetas de En espera y Terminado.
+    resumeBtn: { minHeight: 44, paddingHorizontal: 14, borderRadius: RADIUS.sm, justifyContent: 'center', flexShrink: 0 },
+    resumeBtnText: { fontFamily: FONT.bold, fontSize: 14 },
     seasonGridContainer: { marginBottom: 25 },
     seasonGridTitle: { fontSize: 16, fontFamily: FONT.bold, marginBottom: 15 },
     grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
