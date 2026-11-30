@@ -1,17 +1,17 @@
 # Traspaso a la Fase 7
 
-Estado al cerrar la Fase 6 (2026-11-11, commit `f97227f`), actualizado al cerrar la 7.1 (2026-11-16), la 7.2 (2026-11-17), la 7.3 (2026-11-18), la 7.4a (2026-11-20), la 7.4b (2026-11-21), la dirección visual (2026-11-22), la 7.5 (2026-11-23), la 7.5b1 (2026-11-25), la 7.5b2a (2026-11-28), la 7.5b2b (2026-11-28, con la que se cierra la 7.5b2), la 7.5c (2026-11-28), la 7.6a (2026-11-29) y la 7.6b (2026-11-29). Las fases 0–6 están cerradas; el detalle de cada una está en DECISIONES.md (Fases) y CLAUDE.md. El traspaso anterior (`claude/TRASPASO-FASE6.md`) queda como histórico.
+Estado al cerrar la Fase 6 (2026-11-11, commit `f97227f`), actualizado al cerrar la 7.1 (2026-11-16), la 7.2 (2026-11-17), la 7.3 (2026-11-18), la 7.4a (2026-11-20), la 7.4b (2026-11-21), la dirección visual (2026-11-22), la 7.5 (2026-11-23), la 7.5b1 (2026-11-25), la 7.5b2a (2026-11-28), la 7.5b2b (2026-11-28, con la que se cierra la 7.5b2), la 7.5c (2026-11-28), la 7.6a (2026-11-29), la 7.6b (2026-11-29) y la 7.6c (2026-11-29), con la que se cierra la 7.6. Las fases 0–6 están cerradas; el detalle de cada una está en DECISIONES.md (Fases) y CLAUDE.md. El traspaso anterior (`claude/TRASPASO-FASE6.md`) queda como histórico.
 
 ## 1. Estado actual
 
 ### Celular del usuario
-- **Registro (producción)** `com.poguis.Registro`: **1.4.11 / versionCode 25** (7.6b con sus dos correcciones, instalada el 2026-11-29 a las 17:33:09; antes 1.4.8 / vc 22 desde el 2026-11-29 a las 11:03:11; la 1.4.9 y la 1.4.10 quedaron solo en Registro Dev), firma EAS `31:32:DE:…:3E:52`, instalada siempre encima (`install -r`), mismo `firstInstallTime` desde 2026-09-21 (07:49:29). Sync encendida contra **Poguis**. BD local `user_version` **9**: sin `legacy_*` ni columna `password`, con `entertainment_quotas_history.frequency` (7.4b), `series.backlog_id` y `backlog.subtype` (7.5), la tabla `backlog_tags` y `backlog.tags` (7.5b1; la tabla vacía y las etiquetas en NULL) y `seasons.has_episode_zero` (7.6a; su única fila, un tombstone, en 0).
-- `respaldos/` del celular: los 10 respaldos manuales más recientes y la copia pre-migración más reciente; 0 copias con la contraseña antigua (retención de la 6.7, con la regla G3 de la 7.5c para los sellos incompletos). El listado del respaldo "después" de la 7.6b (`registro_respaldo_20261129-173355`) tiene 22 archivos: la `pre-migracion-v9_20261129-110324` (la `pre-migracion-v8` ya no está), 10 pares (de `20261128-130215` a `20261129-173326`) y el `.db` del propio respaldo. Cuadra con `planRetention`: su limpieza quitará el par `20261128-130215` (§17).
-- **Registro Dev** `com.poguis.Registro.dev`: **1.4.11 / versionCode 25** (`user_version` 9, instalada el 2026-11-29, hora no registrada; antes 1.4.10 / vc 24 a las 14:53:13 y 1.4.9 / vc 23 a las 13:22:13 del mismo día), firma `debug.keystore` `fac61745…`, contra **Registro Dev**, instalada encima con el mismo `firstInstallTime` (2026-11-02 13:00:52). El celular tiene Android 17 (SDK 37), con borde a borde obligatorio. Se instala al lado de la app real y tiene su propia BD.
+- **Registro (producción)** `com.poguis.Registro`: **1.4.12 / versionCode 26** (7.6c, instalada el 2026-11-29 a las 19:18:28; antes 1.4.11 / vc 25 desde las 17:33:09 del mismo día; la 1.4.9 y la 1.4.10 quedaron solo en Registro Dev), firma EAS `31:32:DE:…:3E:52`, instalada siempre encima (`install -r`), mismo `firstInstallTime` desde 2026-09-21 (07:49:29). Sync encendida contra **Poguis**. BD local `user_version` **9**: sin `legacy_*` ni columna `password`, con `entertainment_quotas_history.frequency` (7.4b), `series.backlog_id` y `backlog.subtype` (7.5), la tabla `backlog_tags` y `backlog.tags` (7.5b1; la tabla vacía y las etiquetas en NULL) y `seasons.has_episode_zero` (7.6a; su única fila, un tombstone, en 0).
+- `respaldos/` del celular: los 10 respaldos manuales más recientes y la copia pre-migración más reciente; 0 copias con la contraseña antigua (retención de la 6.7, con la regla G3 de la 7.5c para los sellos incompletos). El listado del respaldo "después" de la 7.6c (`registro_respaldo_20261129-191903`) tiene 22 archivos: la `pre-migracion-v9_20261129-110324`, 10 pares (de `20261128-161438` a `20261129-191613`) y el `.db` del propio respaldo. Cuadra con `planRetention`: su limpieza quitará el par `20261128-161438` (§18).
+- **Registro Dev** `com.poguis.Registro.dev`: **1.4.12 / versionCode 26** (`user_version` 9, instalada el 2026-11-29, hora no registrada; antes, el mismo día, 1.4.11 / vc 25, 1.4.10 / vc 24 a las 14:53:13 y 1.4.9 / vc 23 a las 13:22:13), firma `debug.keystore` `fac61745…`, contra **Registro Dev**, instalada encima con el mismo `firstInstallTime` (2026-11-02 13:00:52). El celular tiene Android 17 (SDK 37), con borde a borde obligatorio. Se instala al lado de la app real y tiene su propia BD.
 
 ### Poguis (producción)
-- **Conteos vigentes** (`verificar-fase5` en Poguis tras instalar la 1.4.11, 2026-11-29; igual a la 1.4.8 e idéntico tabla por tabla al respaldo "después"): **31 filas** en las 16 tablas sincronizadas, **12 vivas y 19 borradas**, un `user_id`, las 17 filas `ok`. Por tabla: `balance_history` 3/3/0, `finance_categories` 6/6/0, `entertainment_categories` 1/0/1, `entertainment_quotas_history` 1/0/1, `series` 1/0/1, `seasons` 1/0/1, `watch_history` 11/0/11, `backlog` 4/0/4, `work_people` 3/3/0, **`backlog_tags` 0/0/0** y las otras 6 en 0.
-- Historia de los conteos: 31 / 12 / 19 desde el "después" de la 7.3 (2026-11-18). **Sin cambios en la 7.4a** (2026-11-20: `verificar-fase5` = "después", 31 / 12 / 19, un `user_id`) **ni en la 7.4b** (2026-11-21: `verificar-fase5` = "después" en las 16 filas, 31 / 12 / 19, un `user_id`; `auditar-fase6` 18/18 estrictos) **ni en la dirección visual** (2026-11-22: sin SQL; `verificar-fase5` = "después" en las 16 filas, 31 / 12 / 19, un `user_id`) **ni en la 7.5** (2026-11-23: migración 6; `verificar-fase5` = "después" en las 16 filas, 31 / 12 / 19, un `user_id`) **ni en la 7.5b1** (2026-11-25: migración 7; `verificar-fase5` = "después" en las 17 filas, 31 / 12 / 19 y `backlog_tags` 0/0/0, un `user_id`) **ni en la 7.5b2a** (2026-11-28: sin SQL; `verificar-fase5` = "después" en las 17 filas, 31 / 12 / 19 y `backlog_tags` 0/0/0, un `user_id`) **ni en la 7.5b2b** (2026-11-28: sin SQL; `verificar-fase5` = "después" en las 17 filas, 31 / 12 / 19 y `backlog_tags` 0/0/0, un `user_id`) **ni en la 7.5c** (2026-11-28: sin SQL; `verificar-fase5` = "después" en las 17 filas, 31 / 12 / 19 y `backlog_tags` 0/0/0, un `user_id`) **ni en la 7.6a** (2026-11-29: migración 8; `verificar-fase5` = "después" en las 17 filas, 31 / 12 / 19 y `backlog_tags` 0/0/0, un `user_id`) **ni en la 7.6b** (2026-11-29: sin SQL; `verificar-fase5` = "después" en las 17 filas, 31 / 12 / 19 y `backlog_tags` 0/0/0, un `user_id`).
+- **Conteos vigentes** (`verificar-fase5` en Poguis tras instalar la 1.4.12, 2026-11-29; igual a la 1.4.11 e idéntico tabla por tabla al respaldo "después"): **31 filas** en las 16 tablas sincronizadas, **12 vivas y 19 borradas**, un `user_id`, las 17 filas `ok`. Por tabla: `balance_history` 3/3/0, `finance_categories` 6/6/0, `entertainment_categories` 1/0/1, `entertainment_quotas_history` 1/0/1, `series` 1/0/1, `seasons` 1/0/1, `watch_history` 11/0/11, `backlog` 4/0/4, `work_people` 3/3/0, **`backlog_tags` 0/0/0** y las otras 6 en 0.
+- Historia de los conteos: 31 / 12 / 19 desde el "después" de la 7.3 (2026-11-18). **Sin cambios en la 7.4a** (2026-11-20: `verificar-fase5` = "después", 31 / 12 / 19, un `user_id`) **ni en la 7.4b** (2026-11-21: `verificar-fase5` = "después" en las 16 filas, 31 / 12 / 19, un `user_id`; `auditar-fase6` 18/18 estrictos) **ni en la dirección visual** (2026-11-22: sin SQL; `verificar-fase5` = "después" en las 16 filas, 31 / 12 / 19, un `user_id`) **ni en la 7.5** (2026-11-23: migración 6; `verificar-fase5` = "después" en las 16 filas, 31 / 12 / 19, un `user_id`) **ni en la 7.5b1** (2026-11-25: migración 7; `verificar-fase5` = "después" en las 17 filas, 31 / 12 / 19 y `backlog_tags` 0/0/0, un `user_id`) **ni en la 7.5b2a** (2026-11-28: sin SQL; `verificar-fase5` = "después" en las 17 filas, 31 / 12 / 19 y `backlog_tags` 0/0/0, un `user_id`) **ni en la 7.5b2b** (2026-11-28: sin SQL; `verificar-fase5` = "después" en las 17 filas, 31 / 12 / 19 y `backlog_tags` 0/0/0, un `user_id`) **ni en la 7.5c** (2026-11-28: sin SQL; `verificar-fase5` = "después" en las 17 filas, 31 / 12 / 19 y `backlog_tags` 0/0/0, un `user_id`) **ni en la 7.6a** (2026-11-29: migración 8; `verificar-fase5` = "después" en las 17 filas, 31 / 12 / 19 y `backlog_tags` 0/0/0, un `user_id`) **ni en la 7.6b** (2026-11-29: sin SQL; `verificar-fase5` = "después" en las 17 filas, 31 / 12 / 19 y `backlog_tags` 0/0/0, un `user_id`) **ni en la 7.6c** (2026-11-29: sin SQL; `verificar-fase5` = "después" en las 17 filas, 31 / 12 / 19 y `backlog_tags` 0/0/0, un `user_id`).
 - **Diferencia con la 6.7** (30 / 26 / 4, que coincide con su `verificar-fase5-poguis.json`):
   - +1 fila viva en `balance_history` (de 2 a 3), un movimiento del usuario;
   - 15 tombstones de entretenimiento: 1 categoría, 1 cuota, 1 serie, 1 temporada y 11 filas de `watch_history`. El usuario los borró desde la app antes de la 7.3, como decidió el diseño (Alcance), y quedan para siempre igual que los de la 6.8.
@@ -26,13 +26,13 @@ Estado al cerrar la Fase 6 (2026-11-11, commit `f97227f`), actualizado al cerrar
 
 ### Registro Dev
 - Mismas **8** migraciones (la 6.ª aplicada antes del APK 1.4.0, la 7.ª antes del APK 1.4.2 y la 8.ª antes del APK 1.4.8, cada una con sus verificaciones: `verificar-fase7-5` 15/15, `verificar-fase7-5b1` 20/20, `verificar-fase7-6a` 10/10, `verificar-fase2` 22/22, `auditar-fase6` con todos los estrictos ok; informativo #31 tras la 8.ª: 25 MB) y proveedor Google.
-- **Datos de prueba de la 7.6a y la 7.6b** (pruebas A–I de la 7.6a; pruebas 1–12, A–H y la revisión visual de la 7.6b, con las series V1, V3 y L1): en el último respaldo de pruebas, `registro_respaldo_20261129-163808`, 6 series vivas (Mirando 4, Nueva 2), 2 T0 y 1 temporada con C0 (§17). **Se pueden borrar desde la app** (regla de la §2: el usuario los borra al terminar cada vuelta); quedan sus tombstones. El registro está **abierto** para pruebas.
+- **Datos de prueba de la 7.6** (7.6a, 7.6b con sus correcciones y 7.6c: las series V1–V5, L1 y sus categorías «O17»; en el último respaldo de pruebas, `registro_respaldo_20261129-190356`, 6 series vivas, Mirando 5 y Terminado 1, §18): **el usuario los borra desde la app al cerrar la 7.6**; quedan sus tombstones. El registro está **abierto** para pruebas.
 - **Datos de prueba de la 7.5b1, la 7.5b2a y la 7.5b2b** (los títulos y las etiquetas de la 7.5b1, los títulos de E7 en Películas y las categorías, series y títulos de las pruebas A–G de la 7.5b2b): **los borra el usuario desde la app al cerrar la 7.5b2** (primero las categorías de prueba, con lo que sus series vinculadas se borran y los títulos vuelven a Pendiente sin vínculo por D5; después los títulos, sección por sección; al final las etiquetas). Quedan sus tombstones, como siempre; no hace falta respaldo ni verificación después.
 - **Respaldo de control de Registro Dev** `registro_respaldo_20261128-155925` (`.local-data/fase7-5b2b/dev/control/`): ver §14, B4. Se guardó primero por error en `prod/control/`; es de Dev (otro `user_id`, `_id_map` 0 y los datos de prueba).
 - **Datos anteriores:** al cerrar la 7.5 el usuario borró desde la app todos los datos de prueba (las categorías de la 7.4b —"Video 7.4b", "Lectura 7.4b"— y de la 7.5, sus series y todo Pendiente, incluido `[prueba F6.3]`). Sus tombstones quedan. Sigue el tombstone "Venta" en `finance_categories` (6.6). El usuario sintético de la 6.2 se borró (cascade verificado).
 
 ### Versiones y commits
-- `app.json`: `versionName` 1.4.11, `versionCode` 25. Para cada APK que se vaya a instalar, subir los dos (las versiones no pueden bajar).
+- `app.json`: `versionName` 1.4.12, `versionCode` 26. Para cada APK que se vaya a instalar, subir los dos (las versiones no pueden bajar).
 - Expo SDK 54 (`expo` 54.0.38), React Native 0.81.5, `expo-sqlite` 16.0.10 (SQLite 3.50.3, sin modo de solo lectura), auth-js 2.118.
 - Commits de la Fase 6:
   - `97fb9b6` / `ceed19b` (6.1)
@@ -57,7 +57,8 @@ Estado al cerrar la Fase 6 (2026-11-11, commit `f97227f`), actualizado al cerrar
   - `d1f0cb8` (7.5b2b, APK 1.4.6 / vc 20) y `d6482fb` (cierre de la 7.5b2b y de la 7.5b2);
   - `db57e9f` (7.5c, APK 1.4.7 / vc 21) y `008e91b` (cierre de la 7.5c);
   - `dcca95f` (7.6a, APK 1.4.8 / vc 22) y `236d079` (cierre de la 7.6a);
-  - `a81e722` (7.6b, APK 1.4.9 / vc 23, solo Registro Dev), `bee5aea` (corrección O17, APK 1.4.10 / vc 24, solo Registro Dev), `4331f6f` (corrección 2 visual, APK 1.4.11 / vc 25) y el commit de este cierre.
+  - `a81e722` (7.6b, APK 1.4.9 / vc 23, solo Registro Dev), `bee5aea` (corrección O17, APK 1.4.10 / vc 24, solo Registro Dev), `4331f6f` (corrección 2 visual, APK 1.4.11 / vc 25) y `539a7f9` (cierre de la 7.6b);
+  - `2b1703d` (7.6c, APK 1.4.12 / vc 26) y el commit de este cierre (7.6c y 7.6 completa).
 
 ### Credenciales (nombres y ubicación, nunca valores)
 - `.env` (fuera de git; plantilla `.env.example`): `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (Poguis) y `EXPO_PUBLIC_SUPABASE_DEV_URL` / `EXPO_PUBLIC_SUPABASE_DEV_PUBLISHABLE_KEY` (Registro Dev). Solo claves `sb_publishable_`; 0 secret keys en los dos proyectos.
@@ -773,3 +774,70 @@ Con ella queda cerrada la **7.5b2 completa** (O8–O12 y O15).
   - O13 y el límite repetido del formulario de lectura siguen en la 7.7;
   - O3, O17, O18 y O19, cerradas.
 - **Siguiente:** la **7.6c** (I6: deslizar para marcar con «Deshacer», H11–H15), sin esquema.
+
+## 18. Fase 7.6c — deslizar para marcar con Deshacer (I6) [CERRADA 2026-11-29]
+Con ella se cierra la **7.6 completa**: la 7.6a, la 7.6b con sus dos correcciones y la 7.6c.
+
+- **Commits:** `2b1703d` (implementación, APK 1.4.12 / vc 26) y el commit de este cierre.
+- **Plan aprobado el 2026-11-29** con 2 ajustes:
+  1. guarda contra el doble toque en «Deshacer»: el aviso se cierra en el acto y `deshacerMarca` ignora una segunda llamada mientras la primera está en curso;
+  2. guarda contra las marcas concurrentes, en el envoltorio nuevo `marcarConGuarda`, que usan el ✓ y la fila: mientras una marca está en curso, toda marca nueva se ignora y la fila deslizada vuelve a su lugar.
+- **P1–P8 y C-a…C-d** aceptadas. Decisiones nuevas H24–H28 (texto del aviso, validez del «Deshacer», la ✕ de Vistos sin «Deshacer», sin vibración, umbral), todo en `claude/DISENO-ENTRETENIMIENTO.md` (Decisiones de la 7.6) y DECISIONES.md. Dos notas de la implementación:
+  - **P4:** `onMarkWatched` devuelve la ficha de deshacer (o null), y el aviso lo muestra `marcarConGuarda`; así los arneses de 7-2 y 7-4a no cambian.
+  - **P6:** el fondo usa `tones.verde`, porque el par `ok` del tema es un neutro.
+- **Sin esquema:** `user_version` 9, 8 migraciones de Supabase, 16 tablas. Sin SQL.
+- **Qué cambia:**
+  - **`src/components/FilaDeslizable.js`:** `PanResponder` + `Animated` de RN, como excepción acotada a ese archivo (H15). No suelta el gesto, y la lista lleva `scrollEnabled={false}` mientras se desliza.
+  - **`src/components/filaDeslizableReglas.js`** (puro): umbral del 35 % del ancho, o rápido (vx ≥ 0,8) con un mínimo de 48 dp; captura solo horizontal y hacia la derecha.
+  - **Marcar:** el ✓ y el deslizar usan `markEpisodesWatched`, en una transacción y equivalente en datos a `4331f6f`.
+  - **Deshacer:** `undoMarkWatched` es exacto y revalida con `src/entertainment/undo.ts`. Borra solo la fila creada y restaura el puntero, el estado y `last_watched_at`; si algo cambió, no escribe nada y sale «No se pudo deshacer».
+  - **El aviso:** `avisar` devuelve su id y hay un `cerrarAviso` nuevo. El botón de acción mide 44 y cierra el aviso antes de correr. El aviso se cierra al salir del Registro.
+  - **Error anterior corregido:** el ✓ hacía dos escrituras sin transacción (`addHistory` + `updateSeriesProgress`), y el caso común ni siquiera esperaba la escritura.
+- **Pruebas en la PC (etapa A):**
+  - `probar-fase7-6c` (nueva): **30 OK**.
+  - Todas las suites, en serie y con `probar-fase4` sola:
+
+    | Suite | OK | Suite | OK |
+    |---|---|---|---|
+    | fase0 | 22 | 7-1 | 25 |
+    | fase1 | 91 | 7-2 | 17 |
+    | dryrun1 | 60 | 7-3 | 11 |
+    | fase2 | 63 | 7-4a | 35 |
+    | fase3 | 104 | 7-4b | 24 |
+    | fase4 | 88 | 7-5 | 61 |
+    | fase5 | 35 | 7-5b1 | 51 |
+    | fase6 | 13 | 7-5b2a | 33 |
+    | 6-2 | 47 | 7-5b2b | 24 |
+    | 6-5 | 45 | 7-5c | 37 |
+    | 6-6 | 29 | 7-6a | 44 |
+    | 6-7 | 39 | 7-6b | 64 |
+    | tema | 58 | 7-6c | 30 |
+    | | | date | 24 |
+
+  - **Cambios declarados:**
+    - `probar-fase1`: 88 → 91 (`undoMarkWatched`);
+    - `probar-fase7-3`: 12 → 11; la familia `onMarkWatched` queda retirada y la reemplaza la equivalencia de datos de la 7-6c;
+    - `probar-fase7-5b2a` S3: la excepción acotada de `PanResponder`;
+    - `probar-fase7-6b`: la comprobación 7 de la sección 12 queda fijada a `4331f6f`;
+    - versiones.
+  - **Herramientas:** `npx expo-doctor` 18/18; `npx expo export --platform android` sin errores (804 módulos, 3,41 MB, salida al scratchpad); `escanear-historial` y `verificar-secretos` en 0; `git diff --stat` = `git diff --ignore-cr-at-eol --stat`.
+- **APK** (los dos sin `-mod-`, con `assets/fonts/Lucide.ttf` una sola vez, las 4 Plus Jakarta Sans y los mismos avisos que el 1.4.11: 43 líneas `w:` y 7 «warning»):
+  - dev `registro-dev-1.4.12-vc26-2b1703d.apk`, 66.883.553 bytes, huella `fac61745…1033b9c`;
+  - release `registro-release-1.4.12-vc26-2b1703d.apk`, 66.883.517 bytes (**+9.316** frente al 1.4.11), huella EAS `3132ded2…3e52`. `verificar-secretos --apk` en 0: solo Poguis y su clave, sync encendida.
+- **Registro Dev (2026-11-29):**
+  - `install -r` de la 1.4.12 y las pruebas del celular. El usuario hizo parte de los pasos (unos de más, otros no) y aprobó la subfase.
+  - El respaldo de pruebas `registro_respaldo_20261129-190356` (válido, `user_version` 9, outbox vacía, 0 violaciones de FK) lo confirma:
+    - 0 marcas duplicadas por doble toque;
+    - 2 «Deshacer» de video con la restauración exacta: filas borradas a ~1 s de crearse, ninguna fila vieja borrada;
+    - punteros y estados válidos (6 series vivas: Mirando 5, Terminado 1);
+    - `backup_cleanup_pending` en NULL y la retención cuadra.
+  - **Comprobado solo en la PC** (la suite de 30 OK): «Deshacer» en lectura y «Deshacer» después de una sincronización. Si la revalidación fallara, no se escribe nada y sale «No se pudo deshacer».
+- **Producción (2026-11-29), con el protocolo completo y sin SQL:**
+  - respaldo «antes» `registro_respaldo_20261129-191613` (app 1.4.11, v9, válido, outbox vacía);
+  - huella EAS comprobada; `install -r` a las 19:18:28, de vc 25 a 26, con el `firstInstallTime` 2026-09-21 07:49:29 antes y después;
+  - respaldo «después» `registro_respaldo_20261129-191903` (app 1.4.12, v9, válido, outbox vacía, `backup_cleanup_pending` en NULL), sin copia pre-migración nueva;
+  - `comparar-sync` antes vs después: idénticos en las 16 tablas, con el mismo saldo;
+  - `verificar-fase5` en Poguis: 17/17 `ok`, igual tabla por tabla al «después» (31 / 12 / 19, `backlog_tags` 0/0/0, un `user_id`);
+  - listado del «después»: 22 archivos (la `pre-migracion-v9`, 10 pares de `20261128-161438` a `20261129-191613` y el `.db` propio), que cuadra con `planRetention`: la próxima limpieza quitará el par `20261128-161438`.
+- **Observaciones:** I6 cerrada. O16 (etiquetas del Registro) sigue para el pulido o el rediseño.
+- **Siguiente:** la **7.7** (Lectura por capítulos, tomo opcional y K), con O13 y el límite repetido del formulario de categorías de lectura.
