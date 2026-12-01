@@ -10,6 +10,11 @@
 // código real de la app 1.4.7 (008e91b, cargado con `git show`). Nunca toca un proyecto remoto ni
 // datos reales; no imprime filas.
 //
+// Cambios declarados de la 7.7a1 (solo textos de lectura, D2 / D3): «Ese capítulo está antes del inicio
+// (Capítulo 3)…», Reiniciar «¿Volver al inicio (Sección 2 · Capítulo 1)? (1 capítulos)» (esa obra tiene
+// estructura vieja: empieza en la sección 2), «El punto de inicio (Capítulo 0) no existe…» y la lista
+// estática de lectura sin «Parte 0 (especiales)» ni «tomo». Sigue en 44 OK.
+//
 // Secciones:
 //   1. motor: T0 / C0 en la cola (orden, saltos, final, rangos, P9) y el conteo absoluto
 //   2. punto de inicio (puro): por defecto, validez, startOf, antes del inicio, bloqueo (H4)
@@ -246,7 +251,7 @@ seccion('3. Grilla: toque, estados de celda, % desde el inicio (P4) y el toque r
         const hist = (await E.dev.svc.db.getFirstAsync(`SELECT COUNT(*) n FROM ${type === 'video' ? 'watch_history' : 'reading_history'}`)).n;
         filas.push({
             caso: `${type}: tocar T1C2 con inicio T1C3`,
-            esperado: { hojas: [{ titulo: 'Antes del inicio', mensaje: type === 'video' ? 'Ese capítulo está antes del inicio (T1 · C3) y no cuenta.' : 'Ese tomo está antes del inicio (Parte 1 · Tomo 3) y no cuenta.' }], historial: 0 },
+            esperado: { hojas: [{ titulo: 'Antes del inicio', mensaje: type === 'video' ? 'Ese capítulo está antes del inicio (T1 · C3) y no cuenta.' : 'Ese capítulo está antes del inicio (Capítulo 3) y no cuenta.' /* 7.7a1, D3 */ }], historial: 0 },
             obtenido: { hojas: H.registro, historial: hist },
         });
     }
@@ -274,7 +279,7 @@ seccion('4. Reiniciar al inicio de la vuelta (H10)');
         const tras = await E.serie(cat, 'Desde T2');
         filas.push({
             caso: `${type}: empezada en T2C1, vista hasta T2C1, Reiniciar`,
-            esperado: { mensaje: type === 'video' ? '¿Volver al inicio (T2 · C1)? (1 vistos)' : '¿Volver al inicio (Parte 2 · Tomo 1)? (1 tomos)', puntero: 'T2C1', inicial: 'T2C1', status: 'Mirando', vistos: 1 },
+            esperado: { mensaje: type === 'video' ? '¿Volver al inicio (T2 · C1)? (1 vistos)' : '¿Volver al inicio (Sección 2 · Capítulo 1)? (1 capítulos)' /* 7.7a1: obra con estructura vieja (T2) */, puntero: 'T2C1', inicial: 'T2C1', status: 'Mirando', vistos: 1 },
             obtenido: { mensaje: H.registro[0] && H.registro[0].mensaje, puntero: lbl({ season: tras.current_season, episode: tras.current_episode }), inicial: lbl({ season: tras.initial_season, episode: tras.initial_episode }), status: tras.status, vistos: tras.watched_count },
         });
     }
@@ -329,7 +334,7 @@ seccion('5. Formulario: validación, guardado, filas (P6), handleSave real y H4 
     const aR = await guardar(E, catR, 'reading', { name: 'Sin tomo 0', seasons: [{ number: 1, episodes: '4' }], cs: 1, ce: 0 });
     tabla('handleSave real (crear)', [
         { caso: 'video: T0 (2) + T1 con C0 (3), empieza en T0C1', esperado: { alertas: [], estado: 'Nueva', puntero: 'T0C1', inicial: 'T0C1', temporadas: [[0, 2, 0], [1, 3, 1]] }, obtenido: { alertas: aV, estado: sV && sV.status, puntero: sV && lbl({ season: sV.current_season, episode: sV.current_episode }), inicial: sV && lbl({ season: sV.initial_season, episode: sV.initial_episode }), temporadas: sV && sV.seasons.map((x) => [x.season_number, x.episode_count, x.has_episode_zero]) } },
-        { caso: 'lectura: Parte 1 · Tomo 0 sin la marca → rechazado con su texto', esperado: { alertas: ['El punto de inicio (Parte 1 · Tomo 0) no existe en la obra. Elige otro en «Empieza en».'], guardada: false }, obtenido: { alertas: aR, guardada: !!(await E.serie(catR, 'Sin tomo 0')) } },
+        { caso: 'lectura: Capítulo 0 sin la marca → rechazado con su texto (7.7a1, D3)', esperado: { alertas: ['El punto de inicio (Capítulo 0) no existe en la obra. Elige otro en «Empieza en».'], guardada: false }, obtenido: { alertas: aR, guardada: !!(await E.serie(catR, 'Sin tomo 0')) } },
     ]);
     // H4 / P8: sin vistos, editar el inicio mueve puntero e inicio; con vistos no los toca y no deja
     // quitar el capítulo donde empieza.
@@ -434,7 +439,8 @@ seccion('7. Comprobaciones estáticas (con controles negativos) y Atrás con el 
     check('Atrás cierra primero el panel y después la hoja (pila real de hojasAbiertas)', igual(cerrado, ['panel', 'hoja']) && !pila.hayHojaAbierta(), cerrado.join(','));
     const textos = {
         video: ['Temporada 0 (especiales)', 'Capítulo 0', 'no existe en la serie. Elige otro en «Empieza en».', 'ya tiene vistos: no puedes quitar ese capítulo.', 'ya no existe en la serie.', 'Antes del inicio', 'y no cuenta.', '¿Volver al inicio ('],
-        reading: ['Parte 0 (especiales)', 'Tomo 0', 'no existe en la obra. Elige otro en «Empieza en».', 'ya tiene leídos: no puedes quitar ese tomo.', 'ya no existe en la obra.', 'Antes del inicio', 'y no cuenta.', '¿Volver al inicio ('],
+        // 7.7a1 (D2, D3): en lectura ya no hay «Parte 0 (especiales)» ni tomos.
+        reading: ['Capítulo 0', 'no existe en la obra. Elige otro en «Empieza en».', 'ya tiene leídos: no puedes quitar ese capítulo.', 'ya no existe en la obra.', 'Antes del inicio', 'y no cuenta.', '¿Volver al inicio ('],
     };
     const todos = (src, lista) => lista.every((t) => src.includes(t));
     check('los textos nuevos están en las dos pantallas (video y lectura); control negativo detectado',

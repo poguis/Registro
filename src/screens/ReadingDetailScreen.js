@@ -14,15 +14,17 @@ import { useTheme, FONT, RADIUS } from '../contexts/ThemeContext';
 // Fase 7.4a: la grilla marca/desmarca leídos con filas de historial, el límite se avisa al tocar
 // "Agregar" y una obra nueva o reanudada entra al final del ciclo actual.
 import {
-    filterSeriesByTab, reorderActive, validateSeriesForm, isActiveLimitReached, canAddSeries, buildSeriesSave, appendSeasonRow, removeSeasonRow,
+    filterSeriesByTab, reorderActive, validateSeriesForm, isActiveLimitReached, canAddSeries, buildSeriesSave,
     planChapterTap, restartWatchedCount, decideTogglePause, categoryPauseDates, seriesWatchedTotal, activeLimit,
-    // Fase 7.6a: punto de inicio (Parte 0 / Tomo 0), grilla con los anteriores al inicio atenuados y % desde el inicio.
-    toggleSeasonZero, toggleEpisodeZero, formStartContext, episodeLabel, startAfterStructureChange,
+    // Fase 7.6a: punto de inicio (Capítulo 0), grilla con los anteriores al inicio atenuados y % desde el inicio.
+    toggleEpisodeZero, formStartContext, episodeLabel, startAfterStructureChange,
     structureFromRows, startOf, chapterNumbers, chapterCellState, progressFromStart,
     // Fase 7.6b: «Reanudar» (Continuar / Volver a leer) y la colocación al final de la vuelta en curso.
     canResume, decideContinue, decideRewatch, resumePlacement,
-    // Corrección O17 (7.6b): con leídos no se editan las partes ya leídas.
-    seasonEditState, episodeZeroLocked, seasonZeroLocked, canRemoveLastSeason,
+    // Corrección O17 (7.6b): con leídos el total no baja del capítulo actual y el Capítulo 0 no cambia.
+    seasonEditState, episodeZeroLocked,
+    // Fase 7.7a1 (D2, D3): una sola lista de capítulos; etiquetas «Capítulo N»; estructura vieja por secciones.
+    readingChapterPhrase, readingShortRange, isLegacyReadingStructure,
 } from '../entertainment/seriesDetail';
 import { watchedCount } from '../entertainment/queue';
 import PuntoInicio from '../components/PuntoInicio';
@@ -52,7 +54,8 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
     const [description, setDescription] = useState('');
     const [status, setStatus] = useState('Nueva'); // 'Nueva' | 'Mirando'
 
-    // { number, episodes (tomos), zero } (7.6a: zero = «Tomo 0»; la Parte 0 es la fila number 0)
+    // { number, episodes (capítulos), zero } (7.6a: zero = «Capítulo 0»). Fase 7.7a1 (D2): una sola fila,
+    // number 1; varias filas o la fila 0 solo llegan de obras viejas (se guardan tal cual).
     const [seasons, setSeasons] = useState([{ number: 1, episodes: '' }]);
 
     // Progress Grid Modal
@@ -174,7 +177,7 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
             return;
         }
 
-        // Cuántas celdas se dibujan por parte (7.6a: con el tomo 0, son N + 1).
+        // Cuántas celdas se dibujan por sección (7.6a: con el capítulo 0, son N + 1).
         const initialCounts = {};
         activeSeries.seasons.forEach((season) => {
             const total = chapterNumbers(season).length;
@@ -186,8 +189,8 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
         setSeasonVisibleCounts(initialCounts);
     }, [activeSeries]);
 
-    // 7.6a: si el inicio elegido deja de existir al cambiar las partes (quitar la Parte 0 o el tomo 0,
-    // menos tomos), vuelve al inicio por defecto (Parte 1 · Tomo 1). Con leídos nunca cambia (H4).
+    // 7.6a: si el inicio elegido deja de existir al cambiar los capítulos (quitar el capítulo 0, menos
+    // capítulos), vuelve al inicio por defecto (capítulo 1). Con leídos nunca cambia (H4).
     useEffect(() => {
         if (!modalVisible) return;
         const ctx = formStartContext(isEditing ? originalList.find((s) => s.id === editingSeriesId) : null);
@@ -198,8 +201,7 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
         }
     }, [modalVisible, seasons]);
 
-    const handleAddSeason = () => { setSeasons(appendSeasonRow(seasons)); };
-    const handleRemoveSeason = () => { const remaining = removeSeasonRow(seasons); if (remaining) setSeasons(remaining); else informar('Aviso', 'Mínimo 1 parte.'); };
+    // Fase 7.7a1 (D2, P1): una obra es una sola lista de capítulos; ya no hay «+ / − Parte».
     const updateSeasonEpisodes = (index, value) => { const newS = [...seasons]; newS[index].episodes = value; setSeasons(newS); };
 
     const handleEdit = (series) => {
@@ -263,15 +265,19 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
         // 7.6a (H2, H4): el inicio se valida contra la estructura; con leídos no se cambia, pero la
         // estructura no puede dejar fuera el inicio ni el puntero guardados.
         const ctx = formStartContext(isEditing ? originalList.find((s) => s.id === editingSeriesId) : null);
+        // 7.7a1 (D2, P4): una sola lista de capítulos; la estructura vieja (secciones) tiene sus textos.
+        const vieja = isLegacyReadingStructure(seasons);
         const formErrors = {
             nombre: () => 'El nombre es obligatorio',
-            temporadaVista: () => 'No puedes cambiar partes que ya leíste.',
-            temporadaMinimo: (ref) => `La parte ${ref.season} no puede tener menos de ${ref.episode} tomos (vas en ${episodeLabel(ref, true)}).`,
-            temporadaVacia: () => 'Cada parte debe tener al menos 1 tomo.',
-            unidades: () => 'Tomos inválidos',
+            temporadaVista: () => (vieja ? 'No puedes cambiar capítulos que ya leíste.' : 'No puedes cambiar el capítulo 0: ya hay capítulos leídos.'),
+            temporadaMinimo: (ref) => (vieja
+                ? `La sección ${ref.season} no puede tener menos de ${ref.episode} capítulos (vas en el ${readingChapterPhrase(ref)}).`
+                : `La obra no puede tener menos de ${ref.episode} capítulos (vas en el ${readingChapterPhrase(ref)}).`),
+            temporadaVacia: () => 'La obra debe tener al menos 1 capítulo.',
+            unidades: () => 'Capítulos inválidos',
             inicioInexistente: (ref) => `El punto de inicio (${episodeLabel(ref, true)}) no existe en la obra. Elige otro en «Empieza en».`,
-            inicioBloqueado: (ref) => `La obra empieza en ${episodeLabel(ref, true)} y ya tiene leídos: no puedes quitar ese tomo.`,
-            punteroInexistente: (ref) => `El tomo actual (${episodeLabel(ref, true)}) ya no existe en la obra.`,
+            inicioBloqueado: (ref) => `La obra empieza en ${episodeLabel(ref, true)} y ya tiene leídos: no puedes quitar ese capítulo.`,
+            punteroInexistente: (ref) => `El capítulo actual (${episodeLabel(ref, true)}) ya no existe en la obra.`,
         };
         const validation = validateSeriesForm({ name, seasons, status, currentSeason, currentEpisode, ...ctx });
         if (validation.error) { informar('Error', formErrors[validation.error](validation.ref)); return; }
@@ -361,13 +367,17 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
         if (!series) return;
         const plan = planChapterTap(series, sNum, eNum);
         if (plan.kind === 'none') return;
-        // 7.6a (H3, P3): un tomo anterior al inicio no cuenta y no cambia nada. Con informar (una hoja),
-        // no con un aviso: la grilla es un Modal nativo y taparía el aviso.
+        // 7.6a (H3, P3): un capítulo anterior al inicio no cuenta y no cambia nada. Con informar (una
+        // hoja), no con un aviso: la grilla es un Modal nativo y taparía el aviso.
         if (plan.kind === 'antes') {
-            informar('Antes del inicio', `Ese tomo está antes del inicio (${episodeLabel(plan.start, true)}) y no cuenta.`);
+            informar('Antes del inicio', `Ese capítulo está antes del inicio (${episodeLabel(plan.start, true)}) y no cuenta.`);
             return;
         }
-        const label = (ep) => `P${ep.season}T${ep.episode}`;
+        // 7.7a1 (D5): más de MAX_CHAPTERS_PER_TAP de un solo toque → no se marca nada (nunca se trunca).
+        if (plan.kind === 'demasiados') {
+            informar('Demasiados capítulos', `Son más de ${plan.limite} capítulos de una vez. Marca menos, o cambia «Empieza en» al editar la obra.`);
+            return;
+        }
         const refresh = (pointer, status) => {
             fetchSeries();
             if (activeSeries && activeSeries.id === seriesId) {
@@ -379,7 +389,7 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
         if (plan.kind === 'backward') {
             const clave = await confirm({
                 titulo: 'Desmarcar',
-                mensaje: `¿Desmarcar desde ${label(plan.pointer)}?`,
+                mensaje: `¿Desmarcar desde el ${readingChapterPhrase(plan.pointer)}?`,
                 acciones: [
                     { clave: 'cancelar', texto: 'Cancelar', variante: 'cancelar' },
                     { clave: 'desmarcar', texto: 'Desmarcar', variante: 'destructiva' },
@@ -398,7 +408,7 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
             const check = canAddSeries(originalList, category);
             if (!check.ok) { informar('Límite Alcanzado', `Máximo ${check.limit} obras activas.`); return; }
         }
-        // Hacia adelante: marca leídos hasta el tocado (una fila de historial por tomo).
+        // Hacia adelante: marca leídos hasta el tocado (una fila de historial por capítulo).
         const mark = async (status) => {
             const progress = { ...plan.pointer, status };
             if (plan.reopens && status === 'Mirando') progress.placement = resumePlacement(series, originalList, plan.episodes.length);
@@ -407,10 +417,11 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
         };
         // Más de un capítulo: se confirma antes; con uno, directo.
         if (plan.episodes.length > 1) {
+            // 7.7a1 (P2): rango corto («3 → 5»; en una obra con estructura vieja, «1·2 → 2·1»).
             const first = plan.episodes[0], last = plan.episodes[plan.episodes.length - 1];
             const clave = await confirm({
                 titulo: 'Marcar leídos',
-                mensaje: `¿Marcar ${plan.episodes.length} tomos como leídos (${label(first)} → ${label(last)})?`,
+                mensaje: `¿Marcar ${plan.episodes.length} capítulos como leídos (${readingShortRange(first, last)})?`,
                 acciones: [
                     { clave: 'cancelar', texto: 'Cancelar', variante: 'cancelar' },
                     { clave: 'marcar', texto: 'Marcar', variante: 'primaria' },
@@ -441,10 +452,10 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
         // cycle_offset se sigue escribiendo, pero ya no cuenta: los leídos salen del historial.
         const watchedInThisCycle = restartWatchedCount(activeSeries);
 
-        // 7.6a (H10): vuelve al inicio de la vuelta actual (initial_*), no a Parte 1 · Tomo 1.
+        // 7.6a (H10): vuelve al inicio de la vuelta actual (initial_*), no al capítulo 1.
         const clave = await confirm({
             titulo: 'Reiniciar',
-            mensaje: `¿Volver al inicio (${episodeLabel(startOf(activeSeries), true)})? (${watchedCount(activeSeries)} tomos)`,
+            mensaje: `¿Volver al inicio (${episodeLabel(startOf(activeSeries), true)})? (${watchedCount(activeSeries)} capítulos)`,
             acciones: [
                 { clave: 'cancelar', texto: 'Cancelar', variante: 'cancelar' },
                 { clave: 'reiniciar', texto: 'Reiniciar', variante: 'primaria' },
@@ -489,13 +500,13 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
         }
     };
 
-    // «Continuar» (H6, H8, H17, H18): sin tomos nuevos ofrece editar la obra (no reanuda sola).
+    // «Continuar» (H6, H8, H17, H18): sin capítulos nuevos ofrece editar la obra (no reanuda sola).
     const continueSeries = async (item) => {
         const decision = decideContinue(item);
         if (decision.kind === 'noNew') {
             const clave = await confirm({
-                titulo: 'No hay tomos nuevos',
-                mensaje: 'Agrega tomos o una parte y vuelve a tocar «Continuar».',
+                titulo: 'No hay capítulos nuevos',
+                mensaje: 'Agrega capítulos y vuelve a tocar «Continuar».',
                 acciones: [
                     { clave: 'editar', texto: 'Editar obra', variante: 'primaria' },
                     { clave: 'cancelar', texto: 'Cancelar', variante: 'cancelar' },
@@ -687,8 +698,9 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
                 </View>
                 <Text style={[styles.seriesDescription, { color: theme.muted }]} numberOfLines={1} ellipsizeMode="tail">{item.description || 'Sin descripción'}</Text>
                 <View style={styles.cardProgress}>
-                    <Text style={[styles.progressText, { color: theme.ink, flexShrink: 1 }]} numberOfLines={1}>Tomo {item.current_episode} (Parte {item.current_season})</Text>
-                    {/* 7.6a (P5): «Total Tomos» mostraba siempre 0 (ninguna consulta trae total_episodes): ahora el % desde el inicio, como en video. */}
+                    {/* 7.7a1 (D3): «Capítulo N» (en una obra con estructura vieja, «Sección s · Capítulo e»). */}
+                    <Text style={[styles.progressText, { color: theme.ink, flexShrink: 1 }]} numberOfLines={1}>{episodeLabel({ season: Number(item.current_season) || 1, episode: item.current_episode ?? 1 }, true)}</Text>
+                    {/* 7.6a (P5): el antiguo total mostraba siempre 0 (ninguna consulta trae total_episodes): ahora el % desde el inicio, como en video. */}
                     {progressFromStart(item) && (
                         <Text style={[styles.totalText, { color: theme.muted, flexShrink: 0, marginLeft: 8 }]} numberOfLines={1}>
                             {`${progressFromStart(item).percent}% (${progressFromStart(item).done}/${progressFromStart(item).total})`}
@@ -702,6 +714,12 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
     // Corrección O17 (H21–H23): bloqueos de la estructura de la obra guardada (null al crear o sin
     // leídos). Solo los usa el formulario de abajo; handleSave valida lo mismo por formStartContext.
     const bloqueos = formStartContext(isEditing ? originalList.find((x) => x.id === editingSeriesId) : null).locks;
+    // Fase 7.7a1 (D2): una sola lista de capítulos (la fila 1 del formulario); con leídos, el total no
+    // baja del capítulo actual («mín. N») y el Capítulo 0 no cambia. Una obra con estructura vieja
+    // (varias filas o la fila 0) se muestra de solo lectura y se guarda tal cual (defensa de D2).
+    const estructuraVieja = isLegacyReadingStructure(seasons);
+    const edicionCapitulos = seasonEditState(bloqueos, 1);
+    const ceroBloqueado = episodeZeroLocked(bloqueos, 1);
 
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]}>
@@ -715,9 +733,9 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
                         <Text style={[styles.headerSubtitle, { color: theme.muted }]} numberOfLines={1} ellipsizeMode="tail">
                             {backlogInfo 
                                 ? (backlogInfo.items > 0 
-                                    ? `Atraso: ${backlogInfo.days}d (${backlogInfo.items} Tomos)`
-                                    : (backlogInfo.adelantoItems > 0 
-                                        ? `Adelanto: ${backlogInfo.adelantoDays}d (${backlogInfo.adelantoItems} Tomos)`
+                                    ? `Atraso: ${backlogInfo.days}d (${backlogInfo.items} Capítulos)`
+                                    : (backlogInfo.adelantoItems > 0
+                                        ? `Adelanto: ${backlogInfo.adelantoDays}d (${backlogInfo.adelantoItems} Capítulos)`
                                         : '¡Al día! 🎉'))
                                 : 'Calculando...'}
                         </Text>
@@ -823,62 +841,46 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
                             ) : null}
                             <TextInput placeholder="Descripción" style={[styles.input, { color: theme.ink, backgroundColor: theme.raised, borderColor: theme.lineStrong }]} placeholderTextColor={theme.muted} value={description} onChangeText={setDescription} />
                             
-                            <Text style={[styles.modalSubtitle, { color: theme.ink, marginTop: 10 }]}>Partes y Tomos</Text>
-                            {/* 7.6a (H1): la parte 0 va primera; cada parte puede tener tomo 0.
-                                Corrección O17 (H22): con leídos, la Parte 0 no se agrega ni se quita («Leída»). */}
-                            <TouchableOpacity
-                                accessibilityRole="switch"
-                                accessibilityState={{ checked: seasons.some((s) => Number(s.number) === 0), disabled: seasonZeroLocked(bloqueos) }}
-                                disabled={seasonZeroLocked(bloqueos)}
-                                onPress={() => setSeasons(toggleSeasonZero(seasons))}
-                                style={[styles.zeroToggle, { backgroundColor: seasons.some((s) => Number(s.number) === 0) ? theme.soft : theme.raised, borderColor: seasons.some((s) => Number(s.number) === 0) ? theme.accent : theme.lineStrong }]}
-                            >
-                                <Text style={[styles.zeroToggleText, { color: seasonZeroLocked(bloqueos) ? theme.muted : seasons.some((s) => Number(s.number) === 0) ? theme.accent : theme.ink }]}>
-                                    {seasons.some((s) => Number(s.number) === 0) ? '✓ ' : ''}Parte 0 (especiales){seasonZeroLocked(bloqueos) ? ' · Leída' : ''}
-                                </Text>
-                            </TouchableOpacity>
-                            {seasons.map((s, idx) => {
-                                // Corrección O17 (H21–H23): anteriores al puntero «Leída» (sin teclado); la del
-                                // puntero con su mínimo; las posteriores y nuevas, libres.
-                                const edicion = seasonEditState(bloqueos, s.number);
-                                const ceroBloqueado = episodeZeroLocked(bloqueos, s.number);
-                                return (
-                                    <View key={`p-${s.number}`} style={styles.seasonRow}>
-                                        <Text style={{ color: theme.ink, width: 60 }}>Parte {s.number}</Text>
-                                        <TextInput
-                                            placeholder="Tomos"
-                                            keyboardType="numeric"
-                                            editable={edicion.estado !== 'vista'}
-                                            style={[styles.inputSeason, { color: edicion.estado === 'vista' ? theme.muted : theme.ink, backgroundColor: theme.raised, borderColor: theme.lineStrong }]}
-                                            placeholderTextColor={theme.muted}
-                                            value={s.episodes}
-                                            onChangeText={(val) => updateSeasonEpisodes(idx, val)}
-                                        />
-                                        <TouchableOpacity
-                                            accessibilityRole="switch"
-                                            accessibilityState={{ checked: !!s.zero, disabled: ceroBloqueado }}
-                                            accessibilityLabel={`Tomo 0 de la parte ${s.number}`}
-                                            disabled={ceroBloqueado}
-                                            onPress={() => setSeasons(toggleEpisodeZero(seasons, Number(s.number)))}
-                                            style={[styles.zeroChip, { backgroundColor: s.zero && !ceroBloqueado ? theme.accent : theme.raised, borderColor: s.zero && !ceroBloqueado ? theme.accent : theme.lineStrong }]}
-                                        >
-                                            <Text style={[styles.zeroChipText, { color: ceroBloqueado ? theme.muted : s.zero ? theme.onAccent : theme.ink }]} numberOfLines={1}>{s.zero && ceroBloqueado ? '✓ ' : ''}Tomo 0</Text>
-                                        </TouchableOpacity>
-                                        {edicion.estado === 'vista' ? (
-                                            <Text style={[styles.seasonMark, { color: theme.muted }]} numberOfLines={1}>Leída</Text>
-                                        ) : edicion.estado === 'minimo' ? (
-                                            <Text style={[styles.seasonMark, { color: theme.muted }]} numberOfLines={1}>mín. {Math.max(1, edicion.minimo)}</Text>
-                                        ) : null}
-                                    </View>
-                                );
-                            })}
-                            <View style={{ flexDirection: 'row', gap: 10 }}>
-                                <TouchableOpacity onPress={handleAddSeason} style={[styles.smallButton, { backgroundColor: theme.accent }]}><Text style={{ color: theme.onAccent }}>+ Parte</Text></TouchableOpacity>
-                                <TouchableOpacity
-                                    onPress={() => (canRemoveLastSeason(bloqueos, seasons) ? handleRemoveSeason() : informar('Aviso', 'No puedes cambiar partes que ya leíste.'))}
-                                    style={[styles.smallButton, { backgroundColor: theme.danger }]}
-                                ><Text style={{ color: theme.onDanger }}>- Parte</Text></TouchableOpacity>
-                            </View>
+                            <Text style={[styles.modalSubtitle, { color: theme.ink, marginTop: 10 }]}>Capítulos</Text>
+                            {estructuraVieja ? (
+                                /* 7.7a1 (defensa de D2): una obra vieja con varias secciones (o la 0) se muestra de
+                                   solo lectura; al guardar se escriben las mismas filas, sin perder ninguna. */
+                                <View>
+                                    <Text style={[styles.legacyNote, { color: theme.muted }]}>Esta obra viene de una versión anterior, con varias secciones: aquí no se cambian sus capítulos.</Text>
+                                    {seasons.map((s) => (
+                                        <Text key={`s-${s.number}`} style={[styles.legacyRow, { color: theme.ink }]}>
+                                            {`Sección ${s.number}: ${s.episodes} capítulos${s.zero ? ' · con capítulo 0' : ''}`}
+                                        </Text>
+                                    ))}
+                                </View>
+                            ) : (
+                                /* 7.7a1 (D2): el total de capítulos y el Capítulo 0 (prólogo). Corrección O17: con
+                                   leídos, el total no baja del capítulo actual («mín. N») y el Capítulo 0 no cambia. */
+                                <View style={styles.seasonRow}>
+                                    <TextInput
+                                        placeholder="Total de capítulos"
+                                        keyboardType="numeric"
+                                        editable={edicionCapitulos.estado !== 'vista'}
+                                        style={[styles.inputSeason, { color: theme.ink, backgroundColor: theme.raised, borderColor: theme.lineStrong }]}
+                                        placeholderTextColor={theme.muted}
+                                        value={seasons[0].episodes}
+                                        onChangeText={(val) => updateSeasonEpisodes(0, val)}
+                                    />
+                                    <TouchableOpacity
+                                        accessibilityRole="switch"
+                                        accessibilityState={{ checked: !!seasons[0].zero, disabled: ceroBloqueado }}
+                                        accessibilityLabel="Capítulo 0 (prólogo)"
+                                        disabled={ceroBloqueado}
+                                        onPress={() => setSeasons(toggleEpisodeZero(seasons, 1))}
+                                        style={[styles.zeroChip, { backgroundColor: seasons[0].zero && !ceroBloqueado ? theme.accent : theme.raised, borderColor: seasons[0].zero && !ceroBloqueado ? theme.accent : theme.lineStrong }]}
+                                    >
+                                        <Text style={[styles.zeroChipText, { color: ceroBloqueado ? theme.muted : seasons[0].zero ? theme.onAccent : theme.ink }]} numberOfLines={1}>{seasons[0].zero && ceroBloqueado ? '✓ ' : ''}Capítulo 0</Text>
+                                    </TouchableOpacity>
+                                    {edicionCapitulos.estado === 'minimo' ? (
+                                        <Text style={[styles.seasonMark, { color: theme.muted }]} numberOfLines={1}>mín. {Math.max(1, edicionCapitulos.minimo)}</Text>
+                                    ) : null}
+                                </View>
+                            )}
 
                             {/* 7.6a (H2, H4): el punto de inicio, en un panel dentro de este formulario (sin teclado). */}
                             <Text style={[styles.modalSubtitle, { color: theme.ink, marginTop: 20 }]}>Punto de inicio</Text>
@@ -888,7 +890,9 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
                                 onCambiar={(ref) => { setCurrentSeason(ref.season); setCurrentEpisode(ref.episode); }}
                                 bloqueado={formStartContext(isEditing ? originalList.find((x) => x.id === editingSeriesId) : null).startLocked}
                                 etiqueta={(ref) => episodeLabel(ref, true)}
-                                etiquetaTemporada={(n) => `Parte ${n}`}
+                                etiquetaTemporada={(n) => `Sección ${n}`}
+                                conTemporadas={estructuraVieja}
+                                textoBloqueado="Ya tiene leídos: el inicio no se puede cambiar."
                             />
                         </ScrollDeHoja>
 
@@ -939,9 +943,13 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
                             keyExtractor={(s) => s.id.toString()}
                             renderItem={({ item: season }) => (
                                 <View style={styles.seasonGridContainer}>
-                                    <Text style={[styles.seasonGridTitle, { color: theme.ink }]}>Parte {season.season_number}</Text>
+                                    {/* 7.7a1 (D2): una sola lista de capítulos, sin título; solo una obra con
+                                        estructura vieja muestra el de cada sección. */}
+                                    {isLegacyReadingStructure(activeSeries?.seasons) && (
+                                        <Text style={[styles.seasonGridTitle, { color: theme.ink }]}>Sección {season.season_number}</Text>
+                                    )}
                                     <View style={styles.grid}>
-                                        {/* 7.6a (H1, H3): tomos desde el 0 si la parte lo tiene; los anteriores al inicio
+                                        {/* 7.6a (H1, H3): capítulos desde el 0 si la obra lo tiene; los anteriores al inicio
                                             de la vuelta se ven atenuados (no cuentan). */}
                                         {chapterNumbers(season).slice(0, seasonVisibleCounts[season.season_number] || 0).map((epNum) => {
                                             const estado = chapterCellState(activeSeries, season.season_number, epNum);
@@ -1031,14 +1039,14 @@ const styles = StyleSheet.create({
     input: { borderWidth: 1, borderRadius: RADIUS.sm, padding: 12, marginBottom: 15 },
     seasonRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
     inputSeason: { flex: 1, borderWidth: 1, borderRadius: 8, padding: 8 },
-    smallButton: { padding: 8, borderRadius: RADIUS.sm },
+    // 7.7a1 (defensa de D2): la nota y las filas de solo lectura de una obra con estructura vieja.
+    legacyNote: { fontFamily: FONT.regular, fontSize: 13, marginBottom: 8 },
+    legacyRow: { fontFamily: FONT.medium, fontSize: 14, marginBottom: 6 },
     progressInputRow: { flexDirection: 'row', gap: 15 },
-    // 7.6a: «Parte 0 (especiales)» y «Tomo 0» por parte.
-    zeroToggle: { minHeight: 44, borderWidth: 1, borderRadius: RADIUS.sm, paddingHorizontal: 12, justifyContent: 'center', marginBottom: 10 },
-    zeroToggleText: { fontFamily: FONT.semibold, fontSize: 14 },
+    // 7.6a: la chip «Capítulo 0» (7.7a1: ya no hay especiales ni partes).
     zeroChip: { minHeight: 40, borderWidth: 1, borderRadius: RADIUS.sm, paddingHorizontal: 10, justifyContent: 'center', flexShrink: 0 },
     zeroChipText: { fontFamily: FONT.semibold, fontSize: 13 },
-    // Corrección O17: «Leída» / «mín. N» al final de la fila de una parte.
+    // Corrección O17: «mín. N» al final de la fila de capítulos.
     seasonMark: { fontFamily: FONT.medium, fontSize: 12, flexShrink: 0 },
     gridItemBefore: { opacity: 0.45 },
     modalButtons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 20 },

@@ -21,6 +21,10 @@
 //   8. comprobaciones estáticas (con controles negativos)
 //   9. versión
 //
+// Cambios declarados de la 7.7a1 (sigue en 30 OK): los textos de lectura (aviso «Leído: capítulo e»,
+// «El capítulo cambió…»), la comprobación de onUnmarkWatched normaliza el texto «Ese capítulo…» de
+// lectura, y la versión pasa a «al menos 1.4.12 / 26».
+//
 // Uso: node scripts/probar-fase7-6c.mjs
 import { extraer, instanciar as instanciarPantalla } from './lib/extraer-pantalla.mjs'; // antes que test-hooks
 import './lib/test-hooks.mjs';
@@ -176,7 +180,8 @@ async function pantalla(E, type, cat, eleccion = []) {
 const LINK = { video: { newTitle: { type: 'series', subtype: null, start_year: null } }, reading: { newTitle: { type: 'reading', subtype: 'comic', start_year: null } } };
 const TXT = {
     video: { aviso: (s, e) => `Visto T${s} · C${e}`, falla: 'El capítulo cambió en otra pantalla o con la sincronización. Revisa la lista.' },
-    reading: { aviso: (s, e) => `Leído Parte ${s} · Tomo ${e}`, falla: 'El tomo cambió en otra pantalla o con la sincronización. Revisa la lista.' },
+    // 7.7a1 (cambio declarado, D3): «Leído: capítulo e» y «El capítulo cambió…» (obras de una sola lista).
+    reading: { aviso: (s, e) => (s === 1 ? `Leído: capítulo ${e}` : `Leído: capítulo ${e} de la sección ${s}`), falla: 'El capítulo cambió en otra pantalla o con la sincronización. Revisa la lista.' },
 };
 
 // =============================================================================================
@@ -584,8 +589,12 @@ seccion('8. Comprobaciones estáticas (con controles negativos)');
         && !filaOk(src.video.replace('onPress={() => marcarConGuarda(item)}', 'onPress={() => onMarkWatched(item)}'), 'isW'));
     const fn = (s, n) => { const i = s.indexOf(`const ${n} = `); if (i < 0) return ''; const j = s.indexOf('\n    const ', i + 1); return s.slice(i, j).replace(/\s+/g, ' '); };
     const refReg = Object.fromEntries(['video', 'reading'].map((t) => [t, spawnSync('git', ['show', `${REF}:${REG[t]}`], { encoding: 'utf8' }).stdout || '']));
-    check(`la ✕ de Vistos / Leídos (onUnmarkWatched) idéntica a ${REF} en los dos Registros (H26: sin «Deshacer»); control negativo detectado`,
-        ['video', 'reading'].every((t) => fn(src[t], 'onUnmarkWatched').length > 0 && fn(src[t], 'onUnmarkWatched') === fn(refReg[t], 'onUnmarkWatched'))
+    // 7.7a1 (cambio declarado, D3): en lectura solo cambia el texto «Ese tomo…» → «Ese capítulo…»; se
+    // normaliza ese texto y el resto tiene que seguir idéntico.
+    // (también la palabra del comentario de P4: «solo un capítulo de la vuelta actual»).
+    const normalTexto = (t, x) => (t === 'reading' ? x.replace('Ese capítulo es de una vuelta anterior y se conserva.', 'Ese tomo es de una vuelta anterior y se conserva.').replace('solo un capítulo de la vuelta actual', 'solo un tomo de la vuelta actual') : x);
+    check(`la ✕ de Vistos / Leídos (onUnmarkWatched) idéntica a ${REF} en los dos Registros (H26: sin «Deshacer»; en lectura, salvo el texto «capítulo» de la 7.7a1); control negativo detectado`,
+        ['video', 'reading'].every((t) => fn(src[t], 'onUnmarkWatched').length > 0 && normalTexto(t, fn(src[t], 'onUnmarkWatched')) === fn(refReg[t], 'onUnmarkWatched'))
         && fn(src.video.replace("informar('Vuelta anterior'", "avisar('Vuelta anterior'"), 'onUnmarkWatched') !== fn(refReg.video, 'onUnmarkWatched'));
     const nMig = readdirSync('supabase/migrations').filter((x) => x.endsWith('.sql')).length;
     const sinDif = spawnSync('git', ['diff', '--quiet', REF, '--', 'supabase', 'src/sync', 'src/data/db', 'src/services/migrations.js'], { encoding: 'utf8' }).status === 0;
@@ -604,7 +613,9 @@ seccion('8. Comprobaciones estáticas (con controles negativos)');
 seccion('9. Versión');
 {
     const app = JSON.parse(leer('app.json')).expo;
-    check('versión 1.4.12 / versionCode 26', app.version === '1.4.12' && app.android.versionCode === 26, `${app.version} / ${app.android.versionCode}`);
+    // 7.7a1: «al menos» (la 7.7a1 sube a 1.4.13 / 27).
+    const versionNum = app.version.split('.').map(Number).reduce((a, n) => a * 1000 + n, 0);
+    check('versión al menos 1.4.12 / versionCode 26', versionNum >= 1004012 && app.android.versionCode >= 26, `${app.version} / ${app.android.versionCode}`);
 }
 
 try { rmSync(WORK, { recursive: true, force: true }); } catch { /* conexiones abiertas en Windows */ }

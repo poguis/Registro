@@ -381,6 +381,11 @@ export default function SeriesDetailScreen({ user, category, onBack, onNavigateR
             informar('Antes del inicio', `Ese capítulo está antes del inicio (${episodeLabel(plan.start)}) y no cuenta.`);
             return;
         }
+        // 7.7a1 (D5): más de 2000 capítulos de una vez no se marcan ni desmarcan (antes se cortaba sin avisar).
+        if (plan.kind === 'demasiados') {
+            informar('Demasiados capítulos', `Son más de ${plan.limite} capítulos de una vez. Marca menos, o cambia «Empieza en» al editar la serie.`);
+            return;
+        }
         const label = (ep) => `T${ep.season}C${ep.episode}`;
         const refresh = (pointer, status) => {
             fetchSeries();

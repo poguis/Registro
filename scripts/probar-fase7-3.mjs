@@ -7,7 +7,10 @@
 // NO debía cambiar se sigue comparando con 241c26e:
 // 1. probar-fase7-2: 17 OK y su bloque CASOS idéntico al de 241c26e salvo EXACTAMENTE C2, C3, C7,
 //    C11 y C12 (los cambios aprobados de la 7.4a), C4, C9 y C14 (los de la 7.4b), C13 (el de la 7.5:
-//    vínculo con Pendiente y botón sin Mirando a mano) y la frase de C6.
+//    vínculo con Pendiente y botón sin Mirando a mano), C10 y C11 (7.6a), C7 (7.6b), C8 (7.7a1: la unidad
+//    de lectura pasa de «Tomos» a «Capítulos», D3) y la frase de C6.
+//    7.7a1 (P1): la familia «detalle: handleAddSeason / handleRemoveSeason» queda SOLO para video (la
+//    lectura ya no tiene «+ / − Parte»: una obra es una sola lista de capítulos, D2).
 // 2. Nivel puro: la cola (buildQueue/episodesForSeries del motor de 241c26e, cargado con
 //    `git show` en un temporal, frente al actual) sobre entradas sin temporadas de 0 capítulos
 //    (R15) ni huecos, con total_seasons = nº de temporadas y watched_count = el conteo por puntero
@@ -73,13 +76,14 @@ const P = {
 // =============================================================================================
 // 1. Los 14 casos de probar-fase7-2
 // =============================================================================================
-section(`1. Los 14 casos de probar-fase7-2 (oráculo de ${REF}; la 7.4a cambia C2, C3, C7, C11 y C12, la 7.4b C4, C9 y C14, la 7.5 C13, la 7.6a C10 y C11 y la 7.6b C7)`);
+section(`1. Los 14 casos de probar-fase7-2 (oráculo de ${REF}; la 7.4a cambia C2, C3, C7, C11 y C12, la 7.4b C4, C9 y C14, la 7.5 C13, la 7.6a C10 y C11, la 7.6b C7 y la 7.7a1 C8)`);
 {
     // 7.4a: C2, C3, C7, C11, C12. 7.4b (ritmo desde mañana, frecuencia en el historial, R12): C4, C9, C14.
     // 7.5 (vínculo Pendiente ↔ Series, D6): C13. 7.6a (punto de inicio validado contra la estructura,
     // T0/C0 reales): C10; C11 vuelve a cambiar (Reiniciar va a initial_*, H10) y ya estaba en la lista.
     // 7.6b (O3, «Reanudar» → «Continuar»): C7 suma sinNuevos / continuar21 / continuarT7; ya estaba.
-    const CAMBIAN = ['C2', 'C3', 'C4', 'C7', 'C9', 'C10', 'C11', 'C12', 'C13', 'C14'];
+    // 7.7a1 (D3): C8, la unidad de lectura «Tomos» → «Capítulos».
+    const CAMBIAN = ['C2', 'C3', 'C4', 'C7', 'C8', 'C9', 'C10', 'C11', 'C12', 'C13', 'C14'];
     const bloque = (t) => t.slice(t.indexOf('const CASOS = ['), t.indexOf('// 2. MECANISMO'));
     // Texto de cada caso por id (y el resto del bloque, que tiene que quedar igual).
     const casosDe = (t) => {
@@ -352,7 +356,8 @@ const FAMILIAS = [
         },
     },
     {
-        id: 'detalle: handleAddSeason / handleRemoveSeason', async correr(caso) {
+        // 7.7a1 (P1): solo video; las funciones de lectura se borraron con «+ / − Parte» (D2).
+        id: 'detalle: handleAddSeason / handleRemoveSeason', soloVideo: true, async correr(caso) {
             const a = await comparar(P[caso.variante].detalle, 'handleAddSeason', caso, { seasons: caso.form.seasons }, []);
             if (!a.igual) return a;
             const b = await comparar(P[caso.variante].detalle, 'handleRemoveSeason', caso, { seasons: caso.filasQuitar }, []);
@@ -405,7 +410,7 @@ for (const [id, motivo] of RETIRADAS) console.log(`     retirada (${/^7\.6c/.tes
 for (const familia of FAMILIAS) {
     let ejecuciones = 0, casosOk = 0, diferencia = null;
     cobertura = { escrituras: 0, alertas: 0, lanza: 0 };
-    for (const variante of ['video', 'reading']) {
+    for (const variante of (familia.soloVideo ? ['video'] : ['video', 'reading'])) {
         const rng = mulberry32(SEMILLA ^ (variante === 'video' ? 0 : 0x5eed));
         for (let i = 0; i < CASOS && !diferencia; i++) {
             const caso = generarCaso(rng, variante);
@@ -418,7 +423,7 @@ for (const familia of FAMILIAS) {
     }
     if (!diferencia) {
         const cob = familia.puro ? '' : ` (con escrituras ${cobertura.escrituras}, con alertas ${cobertura.alertas}, con excepción ${cobertura.lanza})`;
-        check(`${familia.id}: ${casosOk} casos (video + lectura), ${ejecuciones} comparaciones${cob}, 0 diferencias`, true);
+        check(`${familia.id}: ${casosOk} casos (${familia.soloVideo ? 'solo video' : 'video + lectura'}), ${ejecuciones} comparaciones${cob}, 0 diferencias`, true);
     } else {
         const minimo = diferencia.r.error ? diferencia.caso : await reducir(familia, diferencia.caso);
         const r = diferencia.r.error ? diferencia.r : await familia.correr(minimo);

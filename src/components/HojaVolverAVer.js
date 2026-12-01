@@ -4,7 +4,7 @@ import { Text } from './AppText';
 import { useTheme, FONT, RADIUS } from '../contexts/ThemeContext';
 import HojaConTeclado, { ScrollDeHoja } from './HojaConTeclado';
 import PuntoInicio from './PuntoInicio';
-import { defaultRewatchStart, episodeLabel } from '../entertainment/seriesDetail';
+import { defaultRewatchStart, episodeLabel, isLegacyReadingStructure } from '../entertainment/seriesDetail';
 
 // Hoja «Volver a ver» / «Volver a leer» (Fase 7.6b, H19). Una HojaConTeclado (por la pila de Atrás;
 // no tiene campos de texto) con el título completo de la serie (O15), el panel «Empieza en» de la
@@ -14,6 +14,8 @@ import { defaultRewatchStart, episodeLabel } from '../entertainment/seriesDetail
 // defecto.
 //
 // Props: visible, serie (con sus temporadas), lectura (bool), onConfirmar(ref), onCerrar().
+// 7.7a1 (D2): en lectura la obra es una sola lista de capítulos: sin la fila de temporadas y con
+// «Capítulo N»; solo una obra con estructura vieja muestra sus secciones («Sección N»). Video no cambia.
 
 export default function HojaVolverAVer({ visible, serie, lectura = false, onConfirmar, onCerrar }) {
     const { theme } = useTheme();
@@ -44,7 +46,8 @@ export default function HojaVolverAVer({ visible, serie, lectura = false, onConf
                         bloqueado={false}
                         abiertoInicial
                         etiqueta={(ref) => episodeLabel(ref, lectura)}
-                        etiquetaTemporada={(n) => (lectura ? `Parte ${n}` : `T${n}`)}
+                        etiquetaTemporada={(n) => (lectura ? `Sección ${n}` : `T${n}`)}
+                        conTemporadas={lectura ? isLegacyReadingStructure(temporadas) : true}
                     />
                     <Text style={[styles.nota, { color: theme.muted }]}>{nota}</Text>
                 </ScrollDeHoja>

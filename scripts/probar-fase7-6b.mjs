@@ -29,6 +29,19 @@
 //      arriba, con onRequestClose (O18); la tarjeta y la cabecera de la grilla de lectura iguales a las
 //      de video (O19); sin cambios de lógica respecto de bee5aea; versión 1.4.11 / 25
 //
+// Cambios declarados de la 7.7a1 (sigue en 64 OK):
+//   - textos de lectura (D3): «Sigue en Capítulo 3», «No hay capítulos nuevos», «Agrega capítulos y
+//     vuelve a tocar «Continuar».», «Ese capítulo es de una vuelta anterior…» y, en la obra O17 de la
+//     sección 11 (estructura vieja, secciones 1–5), «No puedes cambiar capítulos que ya leíste.» y «La
+//     sección 4 no puede tener menos de 5 capítulos (vas en el capítulo 5 de la sección 4).»;
+//   - estáticas que pasan a comparar commits (ajuste 6), una por una:
+//       · sección 11, «los campos de temporadas bloqueadas…»: la lectura se mira en bee5aea (video
+//         sigue en el árbol actual);
+//       · sección 11, «− Temporada / − Parte pasa por canRemoveLastSeason…»: lectura bee5aea frente a
+//         a81e722 (video, árbol actual frente a a81e722);
+//       · sección 12, comprobación 7 «sin cambios de lógica…»: las funciones de 4331f6f frente a
+//         bee5aea (antes, el árbol actual frente a bee5aea; el diff de carpetas ya era bee5aea..4331f6f).
+//
 // Uso: node scripts/probar-fase7-6b.mjs
 import { extraer, instanciar as instanciarPantalla } from './lib/extraer-pantalla.mjs'; // antes que test-hooks
 import { parse as parseBabel } from '@babel/parser'; // también antes que test-hooks (su hook de .json lo rompe)
@@ -397,7 +410,7 @@ seccion('5. Flujos de pantalla: Continuar, sin nuevos, Volver a ver, cancelar, A
 {
     const TX = {
         video: { volver: 'Volver a ver', sigue: 'Sigue en T1 · C3', sinNuevos: 'No hay capítulos nuevos', editar: 'Editar serie', mensaje: 'Continúa donde quedó o vuelve a verla desde el inicio que elijas.' },
-        reading: { volver: 'Volver a leer', sigue: 'Sigue en Parte 1 · Tomo 3', sinNuevos: 'No hay tomos nuevos', editar: 'Editar obra', mensaje: 'Continúa donde quedó o vuelve a leerla desde el inicio que elijas.' },
+        reading: { volver: 'Volver a leer', sigue: 'Sigue en Capítulo 3', sinNuevos: 'No hay capítulos nuevos', /* 7.7a1, D3 */ editar: 'Editar obra', mensaje: 'Continúa donde quedó o vuelve a leerla desde el inicio que elijas.' },
     };
     const preparar = async (type, editar = true) => {
         const E = await entorno();
@@ -562,7 +575,7 @@ seccion('6. P2 / P3 / P4 con las funciones reales de las pantallas');
             const despues = await E.serie(cat, 'R');
             f4.push({
                 caso: `${type}: Nueva sin vistos en la vuelta; ✕ de la primera fila (T1C3, vuelta anterior)`,
-                esperado: { primera: 'R·T1C3', hojas: [{ titulo: 'Vuelta anterior', mensaje: type === 'video' ? 'Ese capítulo es de una vuelta anterior y se conserva.' : 'Ese tomo es de una vuelta anterior y se conserva.' }], escrituras: [], historial: [3, 3], estado: ['Nueva', 'T1C1'] },
+                esperado: { primera: 'R·T1C3', hojas: [{ titulo: 'Vuelta anterior', mensaje: type === 'video' ? 'Ese capítulo es de una vuelta anterior y se conserva.' : 'Ese capítulo es de una vuelta anterior y se conserva.' /* 7.7a1, D3 */ }], escrituras: [], historial: [3, 3], estado: ['Nueva', 'T1C1'] },
                 obtenido: { primera: primera && etiquetaItem(primera), hojas: H.registro, escrituras: espia.llamadas, historial: [histAntes, await E.historial(type, despues)], estado: [despues.status, ptr(despues)] },
             });
         }
@@ -697,7 +710,8 @@ seccion('9. Comprobaciones estáticas (con controles negativos)');
     // Los textos nuevos en las dos pantallas.
     const textos = {
         video: ['Reanudar', 'Continúa donde quedó o vuelve a verla desde el inicio que elijas.', 'Volver a ver', 'No hay capítulos nuevos', 'Agrega capítulos o una temporada y vuelve a tocar «Continuar».', 'Editar serie', 'No se pudo reanudar'],
-        reading: ['Reanudar', 'Continúa donde quedó o vuelve a leerla desde el inicio que elijas.', 'Volver a leer', 'No hay tomos nuevos', 'Agrega tomos o una parte y vuelve a tocar «Continuar».', 'Editar obra', 'No se pudo reanudar'],
+        // 7.7a1 (D3): «capítulos» en lectura.
+        reading: ['Reanudar', 'Continúa donde quedó o vuelve a leerla desde el inicio que elijas.', 'Volver a leer', 'No hay capítulos nuevos', 'Agrega capítulos y vuelve a tocar «Continuar».', 'Editar obra', 'No se pudo reanudar'],
     };
     const todos = (s, l) => l.every((t) => s.includes(t));
     check('los textos nuevos están en las dos pantallas y en los dos Registros («Vuelta anterior»); control negativo detectado',
@@ -789,7 +803,8 @@ seccion('11. Corrección O17: no se editan temporadas ya vistas');
     // 8–10. La defensa con el handleSave real (video y lectura).
     const textos = {
         video: { vista: 'No puedes cambiar temporadas que ya viste.', minimo: 'La temporada T4 no puede tener menos de 5 capítulos (vas en T4 · C5).' },
-        reading: { vista: 'No puedes cambiar partes que ya leíste.', minimo: 'La parte 4 no puede tener menos de 5 tomos (vas en Parte 4 · Tomo 5).' },
+        // 7.7a1 (D3, P4): esta obra tiene estructura vieja (secciones 1–5), así que sus textos nombran la sección.
+        reading: { vista: 'No puedes cambiar capítulos que ya leíste.', minimo: 'La sección 4 no puede tener menos de 5 capítulos (vas en el capítulo 5 de la sección 4).' },
     };
     for (const type of ['video', 'reading']) {
         const E = await entorno();
@@ -848,7 +863,13 @@ seccion('11. Corrección O17: no se editan temporadas ya vistas');
     }
 
     // 11–12. Estáticas con controles negativos.
-    const src = { video: leer(PANT.video), reading: leer(PANT.reading) };
+    // 7.7a1 (ajuste 6): el formulario de lectura ya es una sola lista de capítulos (D2), así que las
+    // estáticas de la corrección O17 miran la LECTURA en el commit de esa corrección (bee5aea) y la
+    // comparan con a81e722; video sigue en el árbol actual (no cambió). Las del formulario nuevo de
+    // lectura están en probar-fase7-7a1.
+    const REF_O17_11 = 'bee5aea';
+    const src = { video: leer(PANT.video), reading: spawnSync('git', ['show', `${REF_O17_11}:${PANT.reading}`], { encoding: 'utf8' }).stdout || '' };
+    const vistaO17 = { video: textos.video.vista, reading: 'No puedes cambiar partes que ya leíste.' }; // el texto de lectura en bee5aea
     const marca = { video: 'Vista', reading: 'Leída' };
     const formulario = (s) => { const i = s.indexOf('<HojaConTeclado visible={modalVisible}'); return s.slice(i, s.indexOf('</HojaConTeclado>', i)); };
     const camposOk = (s, m) => {
@@ -858,16 +879,16 @@ seccion('11. Corrección O17: no se editan temporadas ya vistas');
             && /disabled=\{ceroBloqueado\}/.test(f) && /disabled=\{seasonZeroLocked\(bloqueos\)\}/.test(f) && f.includes(`seasonZeroLocked(bloqueos) ? ' · ${m}' : ''`)
             && /accessibilityState=\{\{ checked: !!s\.zero, disabled: ceroBloqueado \}\}/.test(f);
     };
-    check('los campos de temporadas bloqueadas no son editables y muestran «Vista» / «Leída»; la del puntero su «mín. N»; la chip del C0 y la opción T0 deshabilitadas; control negativo detectado',
+    check(`los campos de temporadas bloqueadas no son editables y muestran «Vista» / «Leída»; la del puntero su «mín. N»; la chip del C0 y la opción T0 deshabilitadas (video: árbol actual; lectura: ${REF_O17_11}); control negativo detectado`,
         camposOk(src.video, marca.video) && camposOk(src.reading, marca.reading) && !camposOk(src.video.replace("editable={edicion.estado !== 'vista'}", 'editable'), marca.video));
     const ref76b = { video: spawnSync('git', ['show', `${REF_76B}:${PANT.video}`], { encoding: 'utf8' }).stdout || '', reading: spawnSync('git', ['show', `${REF_76B}:${PANT.reading}`], { encoding: 'utf8' }).stdout || '' };
     const fn = (s, n) => { const i = s.indexOf(`const ${n} = `); if (i < 0) return ''; const j = s.indexOf('\n    const ', i + 1); return s.slice(i, j); };
     const sinTocar = (t) => ['handleRemoveSeason', 'handleAddSeason', 'updateSeasonEpisodes', 'handleEdit'].every((n) => fn(src[t], n).length > 0 && fn(src[t], n) === fn(ref76b[t], n));
     const quitarOk = (s, texto) => s.includes(`onPress={() => (canRemoveLastSeason(bloqueos, seasons) ? handleRemoveSeason() : informar('Aviso', '${texto}'))}`) && !/onPress=\{handleRemoveSeason\}/.test(s);
     const sinModalNuevo = (t) => (src[t].match(/<Modal\b/g) || []).length === (ref76b[t].match(/<Modal\b/g) || []).length && (src[t].match(/<TextInput\b/g) || []).length === (ref76b[t].match(/<TextInput\b/g) || []).length;
-    check(`«− Temporada» / «− Parte» pasa por canRemoveLastSeason; handleRemoveSeason, handleAddSeason, updateSeasonEpisodes y handleEdit idénticos a ${REF_76B}; sin Modal ni TextInput nuevos; control negativo detectado`,
-        ref76b.video.length > 0 && quitarOk(src.video, textos.video.vista) && quitarOk(src.reading, textos.reading.vista) && sinTocar('video') && sinTocar('reading') && sinModalNuevo('video') && sinModalNuevo('reading')
-        && !quitarOk(src.video.replace(`onPress={() => (canRemoveLastSeason(bloqueos, seasons) ? handleRemoveSeason() : informar('Aviso', '${textos.video.vista}'))}`, 'onPress={handleRemoveSeason}'), textos.video.vista)
+    check(`«− Temporada» / «− Parte» pasa por canRemoveLastSeason; handleRemoveSeason, handleAddSeason, updateSeasonEpisodes y handleEdit idénticos a ${REF_76B} (video: árbol actual; lectura: ${REF_O17_11} frente a ${REF_76B}); sin Modal ni TextInput nuevos; control negativo detectado`,
+        ref76b.video.length > 0 && src.reading.length > 0 && quitarOk(src.video, vistaO17.video) && quitarOk(src.reading, vistaO17.reading) && sinTocar('video') && sinTocar('reading') && sinModalNuevo('video') && sinModalNuevo('reading')
+        && !quitarOk(src.video.replace(`onPress={() => (canRemoveLastSeason(bloqueos, seasons) ? handleRemoveSeason() : informar('Aviso', '${vistaO17.video}'))}`, 'onPress={handleRemoveSeason}'), vistaO17.video)
         && fn(src.video.replace("informar('Aviso', 'Debe haber al menos una temporada.')", "informar('Aviso', 'x')"), 'handleRemoveSeason') !== fn(ref76b.video, 'handleRemoveSeason'));
     // El motor nuevo es puro (sin React, SQLite, Alert ni db) y lo reexporta seriesDetail.
     const motor = leer('src/entertainment/structureLocks.ts');
@@ -1059,17 +1080,20 @@ seccion('12. Corrección 2 (visual): la grilla (O18) y la tarjeta de lectura (O1
         }
         return out;
     };
+    // 7.7a1 (ajuste 6): las funciones de la corrección 2 (4331f6f) frente a bee5aea, no el árbol actual
+    // (la 7.7a1 cambia el formulario y los textos de lectura y D5 en video, a propósito).
+    const c2 = Object.fromEntries(['video', 'reading'].map((t) => [t, spawnSync('git', ['show', `4331f6f:${PANT[t]}`], { encoding: 'utf8' }).stdout || '']));
     const igualesSalvo = (t, excepto) => {
-        const a = funciones(src[t]), b = funciones(ref[t]);
+        const a = funciones(c2[t]), b = funciones(ref[t]);
         const nombres = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((n) => !excepto.includes(n));
         return nombres.length > 20 && nombres.every((n) => a[n] === b[n]);
     };
     // Desde la 7.6c (que sí cambia src/data, src/services y src/entertainment) se compara el commit de la
     // corrección 2 (4331f6f) con bee5aea, no el árbol actual: la comprobación es sobre esa corrección.
     const sinDif = spawnSync('git', ['diff', '--quiet', REF_O17, '4331f6f', '--', 'src/entertainment', 'src/data', 'src/sync', 'src/services', 'supabase'], { encoding: 'utf8' }).status === 0;
-    check(`sin cambios de lógica: todas las funciones de las dos pantallas idénticas a ${REF_O17} (salvo renderSeriesItem de lectura) y nada cambiado en src/entertainment, src/data, src/sync, src/services ni supabase/; control negativo detectado`,
+    check(`sin cambios de lógica: todas las funciones de las dos pantallas de 4331f6f idénticas a ${REF_O17} (salvo renderSeriesItem de lectura) y nada cambiado en src/entertainment, src/data, src/sync, src/services ni supabase/; control negativo detectado`,
         igualesSalvo('video', []) && igualesSalvo('reading', ['renderSeriesItem']) && sinDif
-        && !(() => { const a = funciones(src.reading.replace("informar('Aviso', 'Mínimo 1 parte.')", "informar('Aviso', 'x')")), b = funciones(ref.reading); return a.handleRemoveSeason === b.handleRemoveSeason; })());
+        && !(() => { const a = funciones(c2.reading.replace("informar('Aviso', 'Mínimo 1 parte.')", "informar('Aviso', 'x')")), b = funciones(ref.reading); return a.handleRemoveSeason === b.handleRemoveSeason; })());
 
     // 8. Versión de la corrección 2: desde la 7.6c (1.4.12 / 26), «al menos».
     const app = JSON.parse(leer('app.json')).expo;

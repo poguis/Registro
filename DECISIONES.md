@@ -96,6 +96,12 @@ Estados: [OK] decidido · [PROPUESTA] sugerido, el usuario puede cambiarlo · [P
   - **Deshacer exacto (P1).** `markEpisodesWatched` devuelve una ficha (la fila creada y el estado de la serie antes y después). `undoMarkWatched` revalida (la serie como la dejó la marca y la fila creada como la más reciente viva de su capítulo, `undoCheck`) y, si cuadra, borra SOLO esa fila y restaura el puntero, el estado y `last_watched_at` exactos (este último ordena la cola). Si no cuadra, no escribe nada.
   - **Una marca a la vez.** Ni dos marcas a la vez (`marcarConGuarda`, ajuste 2) ni dos deshacer a la vez (`deshacerMarca`, ajuste 1), con guardas `useRef`.
   - **Lo que no cambia:** la ✕ de Vistos (H26) y la grilla del detalle.
+- [OK] **Fase 7.7a1 — lectura solo por capítulos** (2026-11-30, reemplaza "Unidad principal: capítulo. Opción secundaria: tomo/volumen, elegible" y la unidad como parámetro de la categoría y del historial de ritmo; decisiones D1–D6 en `claude/DISENO-ENTRETENIMIENTO.md`, Decisiones de la 7.7; sin esquema; app 1.4.13 / vc 27; **aplicado en la 7.7a1, pendiente de verificación en el celular**):
+  - En lectura no hay tomos ni partes: la unidad es siempre el capítulo. Una obra es UNA lista de capítulos guardada como una sola fila de `seasons` (`season_number` 1; `episode_count` = total; `has_episode_zero` = Capítulo 0, prólogo); `reading_history` registra una fila por capítulo (`season_number` 1). No existe un parámetro "unidad".
+  - Una obra con varias filas o con la fila 0 (solo de datos viejos; no hay ninguna viva) se muestra como "Sección N", no se puede editar su estructura y se guarda sin perder filas.
+  - El ritmo de lectura sigue en `frequency` con signo (+N = «N por día», −N = «1 cada N días»); «1 cada 1 día» se guarda como +1 (R11). El formulario traduce en las dos direcciones (D4).
+  - Más de 2000 capítulos de un solo toque en la grilla (video y lectura) no se marcan ni se desmarcan, con un aviso; nunca se trunca (D5).
+  - Corrección C-f (P10, `backlogUtils.js`): en lectura con frecuencia positiva, cada día activo y no pausado de la caminata de atraso / adelanto resta la cantidad de SU período (n, o 1/|n| en fracciones exactas), no 1. Video y «1 cada N» no cambian.
 
 ## Sincronización
 - [OK] Cada escritura local se registra en la tabla `outbox` en la MISMA transacción.
@@ -362,6 +368,10 @@ Lista viva para la Fase 7: `claude/TRASPASO-FASE7.md`.
 - [OK] **El aviso con acción** (7.6c, H24, H25 y ajuste 1; verificado en producción el 2026-11-29): `avisar({ titulo, mensaje, accion: { texto, onPress }, duracion })` muestra un aviso a la vez (el nuevo reemplaza al anterior) y devuelve su id; `cerrarAviso(id)` (en `useSheet`) cierra solo ese, y el Registro lo usa al desmontarse para que el «Deshacer» deje de valer al salir.
   - El botón de acción mide al menos 44 de alto y cierra el aviso ANTES de correr la acción.
   - Los avisos sin acción del resto de la app no cambian.
+- [OK] **Formularios de lectura** (7.7a1, D2, D4, D6; **aplicado en la 7.7a1, pendiente de verificación en el celular**):
+  - **Obra:** el campo «Capítulos» (total, ≥ 1), la chip «Capítulo 0» y «Empieza en» sin chips de temporada, dentro de la misma `HojaConTeclado`; con leídos, «mín. N» y la chip bloqueada (O17). Se reutiliza el estado `seasons` con una sola fila (sin setters nuevos en las funciones que extraen los arneses).
+  - **Categoría de lectura:** el ritmo con un segmentado «N por día» / «1 cada N días» (≥ 52 de alto) y un campo N de solo dígitos (máximo 3, teclado numérico, nunca un «-»), con la ayuda «Cuenta solo los días marcados.»; un solo campo de límite, «Obras a la vez» («Series a la vez» en video). El badge dice «N cap./día», «1 cap. cada N d» o «Sin ritmo».
+  - **Textos:** «Capítulo N» en todo lectura, desde una sola función (`episodeLabel(ref, true)`, `readingChapterPhrase`, `readingShortRange`); ninguna pantalla ni componente de lectura muestra «Parte» ni «Tomo» (`probar-fase7-7a1`).
 
 ## Datos existentes y cuentas
 - [OK] Los datos del celular se migran in-place en Fase 1, con respaldo previo verificado.

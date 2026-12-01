@@ -137,10 +137,10 @@ const CASOS = [
             cola: ['Obra·T1E1', 'Obra·T1E2', 'Obra·T2E1', 'Obra·T2E2'],
             alertaFinal: { titulo: '¡Completada!', botones: ['En espera', 'Terminado', 'Cancelar'] },
             final: { status: 'Terminado', T: 2, E: 2, vistos: 4, historialLectura: 4, historialVideo: 0 },
-            metaFrecuencia2: { meta: 6, atraso: 2, unidad: 'Tomos' },
+            metaFrecuencia2: { meta: 6, atraso: 2, unidad: 'Capítulos' }, // 7.7a1 (D3): antes 'Tomos'
             metaUnoCada3: { meta: 3, diasValidos: 9 },
         },
-        comportamiento: 'lectura usa las mismas columnas que video (temporada = parte, capítulo = tomo) y el mismo algoritmo de cola; la meta es días activos × frecuencia (o días/N con frecuencia negativa) y la unidad mostrada es "Tomos"',
+        comportamiento: 'lectura usa las mismas columnas que video (temporada = parte, capítulo = tomo) y el mismo algoritmo de cola; la meta es días activos × frecuencia (o días/N con frecuencia negativa) y la unidad mostrada es "Capítulos" (7.7a1, D3: en lectura no hay tomos)',
     },
     {
         id: 'C9', titulo: 'Hipótesis: ¿cambiar frecuencia o fecha de inicio recalcula el pasado?',

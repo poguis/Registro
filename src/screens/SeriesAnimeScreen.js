@@ -8,7 +8,9 @@ import db from '../services/db';
 import { useSyncRefresh } from '../sync/useSyncRefresh';
 import { calculateBacklog, getLocalDateString } from '../services/backlogUtils';
 // Fase 7.4a (O1): el límite de activas es obligatorio (entero ≥ 1), en video y en lectura.
-import { validateCategoryForm, canEditStartDate } from '../entertainment/category';
+// Fase 7.7a1 (D4): el ritmo de lectura en dos modos («N por día» / «1 cada N días»), sin negativos en
+// pantalla, sobre el mismo estado `frequency` (texto con signo).
+import { validateCategoryForm, canEditStartDate, ritmoDeTexto, textoDeRitmo, validateReadingRhythm, rhythmBadge, MAX_DIGITOS_RITMO } from '../entertainment/category';
 import HojaConTeclado, { ScrollDeHoja } from '../components/HojaConTeclado';
 
 const DAYS = [
@@ -230,8 +232,16 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
             return;
         }
         if (validation.error === 'limite') {
-            informar('Error', 'El límite de series activas es obligatorio (mínimo 1).');
+            // 7.7a1 (P6): en lectura, «obras a la vez»; video sin cambios.
+            informar('Error', type === 'reading' ? 'El límite de obras a la vez es obligatorio (mínimo 1).' : 'El límite de series activas es obligatorio (mínimo 1).');
             return;
+        }
+        // 7.7a1 (D4, P9): en lectura, el ritmo (N entero ≥ 1) y al menos un día, después del límite.
+        let ritmo = null;
+        if (type === 'reading') {
+            ritmo = validateReadingRhythm({ frequency, selectedDays });
+            if (ritmo.error === 'ritmo') { informar('Error', 'El ritmo es obligatorio: un número entero de 1 o más.'); return; }
+            if (ritmo.error === 'dias') { informar('Error', 'Elige al menos un día de lectura.'); return; }
         }
 
         const data = {
@@ -239,7 +249,7 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
             type,
             startDate,
             daysOfWeek: selectedDays,
-            frequency: parseInt(frequency) || 0,
+            frequency: ritmo ? ritmo.frequency : (parseInt(frequency) || 0),
             seriesCount: validation.seriesCount,
             description
         };
@@ -434,7 +444,7 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
                                 <View style={[styles.badge, { backgroundColor: theme.tones.morado.bg }]}>
                                     <Text style={styles.badgeIcon}>⏱️</Text>
                                     <Text style={[styles.badgeText, { color: theme.tones.morado.fg }]} numberOfLines={1}>
-                                        {item.frequency < 0 ? `1 cada ${Math.abs(item.frequency)} d` : `${item.frequency} / día`}
+                                        {rhythmBadge(item.frequency)}
                                     </Text>
                                 </View>
                             )}
@@ -601,39 +611,50 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
                                 </>
                             )}
 
-                            {/* Frequency (Only for Reading now or special cases) */}
+                            {/* Ritmo de lectura (7.7a1, D4 / O13): dos modos, N entero ≥ 1, sin negativos en
+                                pantalla. El modo va en el signo del estado `frequency` (ritmoDeTexto / textoDeRitmo):
+                                cambiar de modo conserva N. */}
                             {type === 'reading' && (
-                                <View style={styles.row}>
-                                    <View style={styles.halfInput}>
-                                        <Text style={[styles.label, { color: theme.ink }]}>Frecuencia Lectura</Text>
-                                        <TextInput
-                                            style={[styles.input, { backgroundColor: theme.raised, color: theme.ink, borderColor: theme.line }]}
-                                            placeholder="Ej: -3 (1 cada 3 días)"
-                                            placeholderTextColor={theme.muted}
-                                            keyboardType="numbers-and-punctuation"
-                                            value={frequency}
-                                            onChangeText={setFrequency}
-                                        />
-                                        <Text style={styles.hintText}>Usa negativo (ej -3) para leer cada X días.</Text>
+                                <>
+                                    <Text style={[styles.label, { color: theme.ink }]}>Ritmo</Text>
+                                    <View style={styles.typeContainer}>
+                                        <TouchableOpacity
+                                            accessibilityRole="button"
+                                            accessibilityState={{ selected: ritmoDeTexto(frequency).modo === 'porDia' }}
+                                            style={[styles.typeButton, styles.ritmoButton, ritmoDeTexto(frequency).modo === 'porDia' && styles.typeButtonActive]}
+                                            onPress={() => setFrequency(textoDeRitmo('porDia', ritmoDeTexto(frequency).n))}
+                                        >
+                                            <Text style={[styles.typeText, ritmoDeTexto(frequency).modo === 'porDia' && styles.typeTextActive]} numberOfLines={1}>N por día</Text>
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            accessibilityRole="button"
+                                            accessibilityState={{ selected: ritmoDeTexto(frequency).modo === 'cadaN' }}
+                                            style={[styles.typeButton, styles.ritmoButton, ritmoDeTexto(frequency).modo === 'cadaN' && styles.typeButtonActive]}
+                                            onPress={() => setFrequency(textoDeRitmo('cadaN', ritmoDeTexto(frequency).n))}
+                                        >
+                                            <Text style={[styles.typeText, ritmoDeTexto(frequency).modo === 'cadaN' && styles.typeTextActive]} numberOfLines={1}>1 cada N días</Text>
+                                        </TouchableOpacity>
                                     </View>
-                                    <View style={styles.halfInput}>
-                                        <Text style={[styles.label, { color: theme.ink }]}>Límite (Viendo)</Text>
-                                        <TextInput
-                                            style={[styles.input, { backgroundColor: theme.raised, color: theme.ink, borderColor: theme.line }]}
-                                            placeholder="0"
-                                            placeholderTextColor={theme.muted}
-                                            keyboardType="numeric"
-                                            value={seriesCount}
-                                            onChangeText={setSeriesCount}
-                                        />
-                                    </View>
-                                </View>
+                                    <Text style={[styles.label, { color: theme.ink }]}>
+                                        {ritmoDeTexto(frequency).modo === 'cadaN' ? 'Cada cuántos días (N)' : 'Capítulos por día (N)'}
+                                    </Text>
+                                    <TextInput
+                                        style={[styles.input, { backgroundColor: theme.raised, color: theme.ink, borderColor: theme.line }]}
+                                        placeholder="N (mínimo 1)"
+                                        placeholderTextColor={theme.muted}
+                                        keyboardType="number-pad"
+                                        maxLength={MAX_DIGITOS_RITMO}
+                                        value={ritmoDeTexto(frequency).n}
+                                        onChangeText={(val) => setFrequency(textoDeRitmo(ritmoDeTexto(frequency).modo, val))}
+                                    />
+                                    <Text style={styles.hintText}>Cuenta solo los días marcados.</Text>
+                                </>
                             )}
 
-                            {/* O1 (7.4a): obligatorio en video y en lectura, mínimo 1. */}
+                            {/* O1 (7.4a): obligatorio en video y en lectura, mínimo 1. D6 (7.7a1): un solo campo. */}
                             <View style={styles.row}>
                                 <View style={styles.fullWidth}>
-                                    <Text style={[styles.label, { color: theme.ink }]}>Límite Simultáneo (Viendo)</Text>
+                                    <Text style={[styles.label, { color: theme.ink }]}>{type === 'video' ? 'Series a la vez' : 'Obras a la vez'}</Text>
                                     <TextInput
                                         style={[styles.input, { backgroundColor: theme.raised, color: theme.ink, borderColor: theme.line }]}
                                         placeholder={type === 'video' ? 'Cuántas series puedes ver a la vez (mínimo 1)' : 'Cuántas obras puedes leer a la vez (mínimo 1)'}
@@ -870,6 +891,10 @@ const makeStyles = (t) => StyleSheet.create({
         marginHorizontal: 5,
         borderRadius: 10,
     },
+    ritmoButton: {
+        minHeight: 52,
+        justifyContent: 'center',
+    },
     typeButtonActive: {
         backgroundColor: t.soft,
         borderColor: t.accent,
@@ -936,9 +961,6 @@ const makeStyles = (t) => StyleSheet.create({
     row: {
         flexDirection: 'row',
         justifyContent: 'space-between',
-    },
-    halfInput: {
-        width: '48%',
     },
     textArea: {
         height: 80,

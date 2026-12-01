@@ -21,6 +21,11 @@
 //  11. Sync (ajuste a): una serie con interleave_offset negativo sube y baja por PGlite (migraciones
 //      reales, RLS) sin bloquearse y llega idéntica.
 //
+// Cambios declarados de la 7.7a1 (solo textos de lectura; los datos esperados no cambian): «¿Marcar N
+// capítulos como leídos (1·2 → 2·1)?» (estas obras tienen estructura vieja, varias secciones),
+// «¿Desmarcar desde el capítulo 2?», O4 «La obra debe tener al menos 1 capítulo.» y P6 «El límite de
+// obras a la vez es obligatorio (mínimo 1).» en lectura. Sigue en 35 OK.
+//
 // Código real: fachada src/services/db.js sobre node:sqlite, motor src/entertainment/ y las
 // funciones de las PANTALLAS extraídas con scripts/lib/extraer-pantalla.mjs. Datos SOLO
 // sintéticos en un temporal del sistema (nunca .local-data/). Nunca toca un proyecto remoto.
@@ -73,12 +78,15 @@ const VARIANTES = {
     video: {
         type: 'video', registro: 'src/screens/ChapterRegistryScreen.js', detalle: 'src/screens/SeriesDetailScreen.js',
         unidadLimite: 'series', agregar: 'Agregar serie', confirmar: 'Marcar vistos', final: '¡Serie Completada!', finalRegistro: '¡Completada!',
-        mensajeMarcar: (n, a, b) => `¿Marcar ${n} capítulos como vistos (${a} → ${b})?`, etq: (s, e) => `T${s}C${e}`, historial: 'watch_history', ts: 'watched_at',
+        mensajeMarcar: (n, a, b) => `¿Marcar ${n} capítulos como vistos (${a} → ${b})?`, etq: (s, e) => `T${s}C${e}`, msgDesmarcar: (s, e) => `¿Desmarcar desde T${s}C${e}?`, historial: 'watch_history', ts: 'watched_at',
     },
     reading: {
         type: 'reading', registro: 'src/screens/ReadingRegistryScreen.js', detalle: 'src/screens/ReadingDetailScreen.js',
         unidadLimite: 'obras', agregar: 'Agregar obra', confirmar: 'Marcar leídos', final: '¡Obra Completada!', finalRegistro: '¡Completada!',
-        mensajeMarcar: (n, a, b) => `¿Marcar ${n} tomos como leídos (${a} → ${b})?`, etq: (s, e) => `P${s}T${e}`, historial: 'reading_history', ts: 'read_at',
+        // 7.7a1 (cambio declarado, D3 / P2): «capítulos» y el rango corto; estas obras tienen estructura vieja
+        // (varias secciones), así que las dos puntas llevan su sección («1·2 → 2·1»).
+        mensajeMarcar: (n, a, b) => `¿Marcar ${n} capítulos como leídos (${a} → ${b})?`, etq: (s, e) => `${s}·${e}`,
+        msgDesmarcar: (s, e) => (s === 1 ? `¿Desmarcar desde el capítulo ${e}?` : `¿Desmarcar desde el capítulo ${e} de la sección ${s}?`), historial: 'reading_history', ts: 'read_at',
     },
 };
 const CATEGORIAS = 'src/screens/SeriesAnimeScreen.js';
@@ -544,7 +552,7 @@ for (const tipo of ['video', 'reading']) {
     al = await E2.tocar(cat2, 'G', 1, 2, 'Cancelar');
     atras.push({
         caso: 'abierta, Cancelar',
-        esperado: { alertas: [{ titulo: 'Desmarcar', mensaje: `¿Desmarcar desde ${v.etq(1, 2)}?`, botones: ['Cancelar', 'Desmarcar'] }], estado: { status: 'Mirando', T: 2, E: 3, vistos: 5 } },
+        esperado: { alertas: [{ titulo: 'Desmarcar', mensaje: v.msgDesmarcar(1, 2), botones: ['Cancelar', 'Desmarcar'] }], estado: { status: 'Mirando', T: 2, E: 3, vistos: 5 } },
         obtenido: { alertas: al, estado: await E2.estado(cat2, 'G') },
     });
     al = await E2.tocar(cat2, 'G', 1, 2, 'Desmarcar');
@@ -805,7 +813,8 @@ seccion('8b. O4: cada temporada o parte con al menos 1 capítulo o tomo (video y
 for (const tipo of ['video', 'reading']) {
     const E = await entorno();
     const cat = await E.crearCategoria({ type: tipo });
-    const MSG = tipo === 'video' ? 'Cada temporada debe tener al menos 1 capítulo.' : 'Cada parte debe tener al menos 1 tomo.';
+    // 7.7a1 (cambio declarado, D2): en lectura, «La obra debe tener al menos 1 capítulo.».
+    const MSG = tipo === 'video' ? 'Cada temporada debe tener al menos 1 capítulo.' : 'La obra debe tener al menos 1 capítulo.';
     const filas = [];
     const alertas = (al) => al.map((a) => ({ titulo: a.titulo, mensaje: a.mensaje }));
     for (const [nombre, temporadas] of [['cero en medio', [2, 0, 2]], ['vacía al final', [2, '']], ['no numérica', [2, 'abc']], ['negativa', [-1]]]) {
@@ -868,7 +877,8 @@ for (const tipo of ['video', 'reading']) {
     // Formulario de categoría (SeriesAnimeScreen, handleSave real), video y lectura.
     const E = await entorno();
     const filas = [];
-    const MSG = 'El límite de series activas es obligatorio (mínimo 1).';
+    // 7.7a1 (cambio declarado, P6): en lectura, «obras a la vez»; video sin cambios.
+    const MSG_TIPO = { video: 'El límite de series activas es obligatorio (mínimo 1).', reading: 'El límite de obras a la vez es obligatorio (mínimo 1).' };
     const guardar = async ({ type, seriesCount, name = 'F', editar = null }) => {
         E.usar();
         let id = editar;
@@ -884,6 +894,7 @@ for (const tipo of ['video', 'reading']) {
         return error ? { rechazado: error.mensaje } : { guardado: (await E.categoria(id)).series_count };
     };
     for (const type of ['video', 'reading']) {
+        const MSG = MSG_TIPO[type];
         for (const [texto, esperado] of [['', { rechazado: MSG }], ['0', { rechazado: MSG }], ['-1', { rechazado: MSG }], ['1.5', { rechazado: MSG }], ['abc', { rechazado: MSG }], [' ', { rechazado: MSG }], ['1', { guardado: 1 }], ['7', { guardado: 7 }]]) {
             filas.push({ caso: `${type} "${texto}"`, esperado, obtenido: await guardar({ type, seriesCount: texto }) });
         }

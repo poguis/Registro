@@ -116,9 +116,33 @@ export function startAfterStructureChange(rows: Row[], current: { season: any; e
     return defaultStart(structure);
 }
 
-// Etiqueta de un capítulo para los textos de la pantalla (7.6a): «T1 · C1» o «Parte 1 · Tomo 1».
-export const episodeLabel = (ref: EpisodeRef, reading = false): string =>
-    (reading ? `Parte ${ref.season} · Tomo ${ref.episode}` : `T${ref.season} · C${ref.episode}`);
+// Etiqueta de un capítulo para los textos de la pantalla (7.6a): «T1 · C1» en video.
+// 7.7a1 (D2, D3): en lectura no hay tomos ni partes: «Capítulo 23». Una obra con estructura vieja
+// (varias filas o la fila 0, solo de datos de antes) se nombra por sección: «Sección 2 · Capítulo 3».
+export const episodeLabel = (ref: EpisodeRef, reading = false): string => {
+    if (!reading) return `T${ref.season} · C${ref.episode}`;
+    return ref.season === 1 ? `Capítulo ${ref.episode}` : `Sección ${ref.season} · Capítulo ${ref.episode}`;
+};
+// 7.7a1: el mismo capítulo de lectura dentro de una frase: «capítulo 23» (estructura vieja: «capítulo
+// 3 de la sección 2»).
+export const readingChapterPhrase = (ref: EpisodeRef): string =>
+    (ref.season === 1 ? `capítulo ${ref.episode}` : `capítulo ${ref.episode} de la sección ${ref.season}`);
+// 7.7a1 (P2): etiqueta corta de lectura para «¿Marcar N capítulos… (3 → 5)?» («2·3» en una vieja).
+export const readingShortLabel = (ref: EpisodeRef, conSeccion = ref.season !== 1): string =>
+    (conSeccion ? `${ref.season}·${ref.episode}` : `${ref.episode}`);
+// El rango de esa pregunta: si una punta no es de la sección 1, las dos llevan su sección («1·2 → 2·1»),
+// para no mezclar «2 → 2·1».
+export const readingShortRange = (from: EpisodeRef, to: EpisodeRef): string => {
+    const conSeccion = from.season !== 1 || to.season !== 1;
+    return `${readingShortLabel(from, conSeccion)} → ${readingShortLabel(to, conSeccion)}`;
+};
+// 7.7a1 (defensa de D2): ¿las filas del formulario (o de la obra) NO son una sola lista de capítulos?
+// Una obra de lectura es UNA fila con número 1; varias filas o la fila 0 solo llegan de datos viejos:
+// el formulario las muestra de solo lectura y las guarda tal cual (sin perder filas).
+export const isLegacyReadingStructure = (rows: Row[] | null | undefined): boolean => {
+    const list = rows || [];
+    return list.length !== 1 || Number(list[0].number ?? list[0].season_number) !== 1;
+};
 
 // Límite de series activas de la categoría (O1): un entero ≥ 1. NULL, 0 o un valor no válido
 // (categorías viejas) = sin límite hasta que se edite la categoría.
@@ -206,7 +230,15 @@ export type ChapterTapPlan =
     | { kind: 'forward'; episodes: EpisodeRef[]; pointer: EpisodeRef; isFinal: boolean; status: string; reopens: boolean }
     | { kind: 'backward'; episodes: EpisodeRef[]; pointer: EpisodeRef; status: string }
     | { kind: 'antes'; start: EpisodeRef }
+    | { kind: 'demasiados'; limite: number }
     | { kind: 'none' };
+
+// Tope de capítulos de un solo toque en la grilla: el de episodesInRange (queue.ts, que corta ahí).
+export const MAX_CHAPTERS_PER_TAP = 2000;
+const sameRef = (a: EpisodeRef | undefined, b: EpisodeRef | null) => !!a && !!b && a.season === b.season && a.episode === b.episode;
+// ¿episodesInRange cortó antes de llegar a `to`? (devolvió el tope y el último no es `to`).
+const truncated = (episodes: EpisodeRef[], to: EpisodeRef | null) =>
+    episodes.length >= MAX_CHAPTERS_PER_TAP && !sameRef(episodes[episodes.length - 1], to);
 
 // Toque en la grilla de progreso (R7). "Siguiente" = el primer capítulo NO visto: el puntero en
 // estado abierto; en En espera/Terminado, el capítulo después del puntero (el puntero es el
@@ -219,6 +251,9 @@ export type ChapterTapPlan =
 // 7.6b (P2): `reopens` = hacia adelante desde En espera / Terminado sin llegar al último (la serie
 // vuelve a Mirando): la pantalla la trata como «Continuar» (límite H9 y colocación H8). Si llega al
 // último y se elige En espera o Terminado, no vuelve a la cola y no se coloca.
+// 7.7a1 (D5): un rango de más de MAX_CHAPTERS_PER_TAP capítulos ya no se trunca en silencio (antes se
+// marcaban 2000 y el puntero quedaba más allá de lo marcado): da 'demasiados' y la pantalla avisa
+// sin escribir nada. Vale para video y lectura.
 export function planChapterTap(series: Row, sNum: number, eNum: number): ChapterTapPlan {
     const start = startOf(series);
     const tapped: EpisodeRef = { season: sNum, episode: eNum };
@@ -229,6 +264,7 @@ export function planChapterTap(series: Row, sNum: number, eNum: number): Chapter
     const next: EpisodeRef | null = closed ? nextEpisode(series, pointer.season, pointer.episode) : pointer;
     if (next && !isBefore(tapped, next)) {
         const episodes = episodesInRange(series, next, tapped);
+        if (truncated(episodes, tapped)) return { kind: 'demasiados', limite: MAX_CHAPTERS_PER_TAP };
         if (episodes.length === 0) return { kind: 'none' };
         const after = nextEpisode(series, sNum, eNum);
         return after
@@ -237,6 +273,11 @@ export function planChapterTap(series: Row, sNum: number, eNum: number): Chapter
     }
     // Hacia atrás: hasta el anterior al siguiente (si no hay siguiente, hasta el puntero incluido).
     let episodes = episodesInRange(series, tapped, next || pointer);
+    // El rango llega hasta el siguiente (que no se desmarca): si el corte cae justo antes de él, son
+    // exactamente MAX_CHAPTERS_PER_TAP para desmarcar y se permite.
+    const ultimoAtras = episodes[episodes.length - 1];
+    const justoAntes = !!next && !!ultimoAtras && sameRef(nextEpisode(series, ultimoAtras.season, ultimoAtras.episode) || undefined, next);
+    if (truncated(episodes, next || pointer) && !justoAntes) return { kind: 'demasiados', limite: MAX_CHAPTERS_PER_TAP };
     if (next && episodes.length && !isBefore(episodes[episodes.length - 1], next)) episodes = episodes.slice(0, -1);
     if (episodes.length === 0) return { kind: 'none' };
     return { kind: 'backward', episodes, pointer: tapped, status: statusAfterUnmark(series.status) || series.status };

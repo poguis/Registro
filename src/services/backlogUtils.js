@@ -66,6 +66,25 @@ export const getFrequencyForDate = (date, category) => {
 const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b));
 const lcm = (a, b) => (a / gcd(a, b)) * b;
 
+// Día activo de lectura: el día tiene marca en los días de la categoría (objeto con cuota > 0 o
+// arreglo viejo con el nombre del día).
+const isReadingDayActive = (activeQuotas, dayName) =>
+    (Array.isArray(activeQuotas) ? activeQuotas.includes(dayName) : !!(activeQuotas && activeQuotas[dayName] > 0));
+
+// Fase 7.7a1 (corrección C-f): lo que avanza un día activo de lectura según la frecuencia de SU
+// período, como fracción exacta { num, den }: n > 0 → n; n < 0 → 1/|n|; 0 → nada.
+const readingDayAmount = (date, category) => {
+    const f = Number(getFrequencyForDate(date, category)) || 0;
+    if (f > 0) return { num: f, den: 1 };
+    if (f < 0) return { num: 1, den: -f };
+    return { num: 0, den: 1 };
+};
+// Resta una fracción a un saldo fraccionario (denominador común exacto).
+const subtractFraction = (saldo, cantidad) => {
+    const den = lcm(saldo.den, cantidad.den);
+    return { num: saldo.num * (den / saldo.den) - cantidad.num * (den / cantidad.den), den };
+};
+
 export const calculateBacklog = (category, totalWatched = 0) => {
     const { start_date: startStr, frequency: catFreq, days_of_week: daysOfWeek, type, pauses = [], quotas_history: history = [] } = category;
 
@@ -156,22 +175,33 @@ export const calculateBacklog = (category, totalWatched = 0) => {
     const walkAdelanto = type === 'video' || freqManana > 0;
 
     if (walkAtraso || walkAdelanto) {
-        // Video or Reading with daily quota: Count based on work days
+        // Video or Reading with daily quota: Count based on work days.
+        // Fase 7.7a1 (corrección C-f): en lectura cada día activo y no pausado resta lo de SU período
+        // (n si n > 0, 1/|n| si n < 0, en fracciones exactas); antes restaba 1 (la marca del día) y
+        // con "3 por día" 6 atrasados daban 6 días en vez de 2. Video no cambia.
         if (walkAtraso && backlogItems > 0) {
             let tempBacklog = backlogItems;
+            let saldo = { num: backlogItems, den: 1 };
             let checkDate = new Date(now);
             const safetyMax = 3650;
             let safety = 0;
 
-            while (tempBacklog > 0 && safety < safetyMax) {
+            while ((type === 'video' ? tempBacklog > 0 : saldo.num > 0) && safety < safetyMax) {
                 if (!isDatePaused(checkDate, workingPauses)) {
                     const activeQuotas = getQuotasForDate(checkDate, category);
                     const dayName = dayMap[checkDate.getDay()];
-                    const quotaForDay = activeQuotas[dayName] || 0;
-
-                    if (quotaForDay > 0) {
-                        tempBacklog -= quotaForDay;
-                        daysAtraso++;
+                    if (type === 'video') {
+                        const quotaForDay = activeQuotas[dayName] || 0;
+                        if (quotaForDay > 0) {
+                            tempBacklog -= quotaForDay;
+                            daysAtraso++;
+                        }
+                    } else if (isReadingDayActive(activeQuotas, dayName)) {
+                        const cantidad = readingDayAmount(checkDate, category);
+                        if (cantidad.num > 0) {
+                            saldo = subtractFraction(saldo, cantidad);
+                            daysAtraso++;
+                        }
                     }
                 }
                 checkDate.setDate(checkDate.getDate() - 1);
@@ -182,20 +212,28 @@ export const calculateBacklog = (category, totalWatched = 0) => {
 
         if (walkAdelanto && adelantoItems > 0) {
             let tempAdelanto = adelantoItems;
+            let saldo = { num: adelantoItems, den: 1 };
             let checkDate = new Date(now);
             checkDate.setDate(checkDate.getDate() + 1);
             const safetyMax = 3650;
             let safety = 0;
 
-            while (tempAdelanto > 0 && safety < safetyMax) {
+            while ((type === 'video' ? tempAdelanto > 0 : saldo.num > 0) && safety < safetyMax) {
                 if (!isDatePaused(checkDate, workingPauses)) {
                     const activeQuotas = getQuotasForDate(checkDate, category);
                     const dayName = dayMap[checkDate.getDay()];
-                    const quotaForDay = activeQuotas[dayName] || 0;
-
-                    if (quotaForDay > 0) {
-                        tempAdelanto -= quotaForDay;
-                        adelantoDays++;
+                    if (type === 'video') {
+                        const quotaForDay = activeQuotas[dayName] || 0;
+                        if (quotaForDay > 0) {
+                            tempAdelanto -= quotaForDay;
+                            adelantoDays++;
+                        }
+                    } else if (isReadingDayActive(activeQuotas, dayName)) {
+                        const cantidad = readingDayAmount(checkDate, category);
+                        if (cantidad.num > 0) {
+                            saldo = subtractFraction(saldo, cantidad);
+                            adelantoDays++;
+                        }
                     }
                 }
                 checkDate.setDate(checkDate.getDate() + 1);
@@ -219,7 +257,8 @@ export const calculateBacklog = (category, totalWatched = 0) => {
         if (adelantoDays < 0) adelantoDays = 0;
     }
 
-    const unitLabel = type === 'video' ? 'Caps' : 'Tomos';
+    // Fase 7.7a1: en lectura la unidad es siempre el capítulo (ya no hay tomos).
+    const unitLabel = type === 'video' ? 'Caps' : 'Capítulos';
     
     return {
         diffDays: Math.ceil(daysAtraso),

@@ -13,6 +13,55 @@ export function validateCategoryForm(form: { name: string; seriesCount: any }): 
     return { seriesCount };
 }
 
+// Fase 7.7a1 (D4, O13): el ritmo de lectura en dos modos, sin números negativos en pantalla.
+// Se guarda como siempre, en `frequency` con signo: +N = «N por día»; −N = «1 cada N días».
+// El formulario lo lleva en el MISMO estado de texto de siempre (`frequency`), así no hay estado nuevo
+// en las funciones que extraen los arneses: el modo «1 cada N días» es un «-» delante de N («-3», o
+// «-» con N vacío) y «N por día» es N solo («3», o «» vacío). El campo N muestra solo dígitos.
+export type RitmoModo = 'porDia' | 'cadaN';
+export const MAX_DIGITOS_RITMO = 3;
+
+// Texto del estado → { modo, n } (n tal cual, sin el signo; nunca muestra el «-»).
+export function ritmoDeTexto(texto: any): { modo: RitmoModo; n: string } {
+    const t = String(texto ?? '').trim();
+    return t.startsWith('-') ? { modo: 'cadaN', n: t.slice(1) } : { modo: 'porDia', n: t };
+}
+
+// { modo, entrada } → texto del estado. La entrada del campo se limpia: solo dígitos, máximo 3.
+// Cambiar de modo conserva N.
+export function textoDeRitmo(modo: RitmoModo, entrada: any): string {
+    const n = String(entrada ?? '').replace(/\D/g, '').slice(0, MAX_DIGITOS_RITMO);
+    return modo === 'cadaN' ? `-${n}` : n;
+}
+
+// Frecuencia guardada → texto del estado (0 o NULL → vacío, como el formulario de siempre).
+export const textoDeFrecuencia = (frequency: any): string => (frequency ? String(frequency) : '');
+
+export type RitmoError = 'ritmo' | 'dias';
+
+// Validación del ritmo de una categoría de lectura (P9: después del nombre y del límite).
+//   - N obligatorio: entero de 1 a 3 dígitos y ≥ 1 ('ritmo');
+//   - al menos un día activo ('dias');
+//   - «1 cada 1 día» se guarda como +1 (R11: es el mismo ritmo que «1 por día» y no abre un período falso).
+export function validateReadingRhythm(form: { frequency: any; selectedDays: any }): { error: RitmoError } | { frequency: number } {
+    const { modo, n } = ritmoDeTexto(form.frequency);
+    if (!new RegExp(`^\\d{1,${MAX_DIGITOS_RITMO}}$`).test(n) || parseInt(n, 10) < 1) return { error: 'ritmo' };
+    const dias = form.selectedDays;
+    const hayDia = Array.isArray(dias) ? dias.length > 0 : !!dias && Object.values(dias).some((v) => Number(v) > 0);
+    if (!hayDia) return { error: 'dias' };
+    const N = parseInt(n, 10);
+    return { frequency: modo === 'porDia' || N === 1 ? N : -N };
+}
+
+// Badge de la categoría de lectura (7.7a1): «3 cap./día», «1 cap. cada 3 d»; sin ritmo (0 o NULL, de
+// categorías viejas) → «Sin ritmo» (P8).
+export function rhythmBadge(frequency: any): string {
+    const f = Number(frequency) || 0;
+    if (f > 0) return `${f} cap./día`;
+    if (f < 0) return `1 cap. cada ${Math.abs(f)} d`;
+    return 'Sin ritmo';
+}
+
 // Fase 7.4b (decisión 5): la fecha de inicio solo se edita mientras la categoría no tiene filas
 // vivas de historial (totalWatched = filas vivas de watch_history + reading_history de sus series
 // vivas; el historial de una serie borrada se borra en cascada).

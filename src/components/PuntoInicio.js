@@ -15,13 +15,17 @@ import { chapterNumbers } from '../entertainment/start';
 // Props:
 //   temporadas: [{ season_number, episode_count, has_episode_zero }] (la estructura del formulario)
 //   valor: { season, episode }      onCambiar(ref)      bloqueado: boolean
-//   etiqueta(ref) → texto («T1 · C1» / «Parte 1 · Tomo 1»)   etiquetaTemporada(n) → «T0» / «Parte 0»
+//   etiqueta(ref) → texto («T1 · C1» / «Capítulo 1»)   etiquetaTemporada(n) → «T0» (lectura vieja: «Sección 2»)
 //   abiertoInicial (7.6b, P6): el panel empieza desplegado (la hoja «Volver a ver», H19); por
 //   defecto, plegado (el formulario no cambia).
+//   conTemporadas (7.7a1, D2): false = sin la fila de temporadas (una obra de lectura es una sola
+//   lista de capítulos); por defecto true (video no cambia).
+//   textoBloqueado (7.7a1, P3): la nota del inicio bloqueado; por defecto la de video («vistos»).
 
 const PASO = 120; // capítulos que se dibujan de una vez; «Más…» suma otros tantos
+const TEXTO_BLOQUEADO = 'Ya tiene vistos: el inicio no se puede cambiar.';
 
-export default function PuntoInicio({ temporadas, valor, onCambiar, bloqueado, etiqueta, etiquetaTemporada, abiertoInicial = false }) {
+export default function PuntoInicio({ temporadas, valor, onCambiar, bloqueado, etiqueta, etiquetaTemporada, abiertoInicial = false, conTemporadas = true, textoBloqueado = TEXTO_BLOQUEADO }) {
     const { theme } = useTheme();
     const [abierto, setAbierto] = useState(!!abiertoInicial);
     const [visibles, setVisibles] = useState(PASO);
@@ -33,8 +37,8 @@ export default function PuntoInicio({ temporadas, valor, onCambiar, bloqueado, e
     }, [abierto, bloqueado]);
 
     const temporada = useMemo(
-        () => (temporadas || []).find((t) => t.season_number === (valor && valor.season)) || null,
-        [temporadas, valor]
+        () => (temporadas || []).find((t) => t.season_number === (valor && valor.season)) || (!conTemporadas && (temporadas || [])[0]) || null,
+        [temporadas, valor, conTemporadas]
     );
     const capitulos = useMemo(() => (temporada ? chapterNumbers(temporada) : []), [temporada]);
 
@@ -44,7 +48,7 @@ export default function PuntoInicio({ temporadas, valor, onCambiar, bloqueado, e
         return (
             <View style={[styles.fila, { backgroundColor: theme.raised, borderColor: theme.lineStrong }]} accessibilityRole="text">
                 <Text style={[styles.filaTexto, { color: theme.ink }]}>{texto}</Text>
-                <Text style={[styles.nota, { color: theme.muted }]}>Ya tiene vistos: el inicio no se puede cambiar.</Text>
+                <Text style={[styles.nota, { color: theme.muted }]}>{textoBloqueado}</Text>
             </View>
         );
     }
@@ -80,9 +84,11 @@ export default function PuntoInicio({ temporadas, valor, onCambiar, bloqueado, e
             </TouchableOpacity>
             {abierto && (
                 <View style={styles.panel}>
-                    <View style={styles.chips}>
-                        {(temporadas || []).map((t) => chip(`t-${t.season_number}`, etiquetaTemporada(t.season_number), !!temporada && t.season_number === temporada.season_number, () => elegirTemporada(t)))}
-                    </View>
+                    {conTemporadas && (
+                        <View style={styles.chips}>
+                            {(temporadas || []).map((t) => chip(`t-${t.season_number}`, etiquetaTemporada(t.season_number), !!temporada && t.season_number === temporada.season_number, () => elegirTemporada(t)))}
+                        </View>
+                    )}
                     {temporada && (
                         <View style={[styles.chips, styles.grilla]}>
                             {capitulos.slice(0, visibles).map((e) => chip(`c-${e}`, String(e), valor && valor.episode === e, () => onCambiar({ season: temporada.season_number, episode: e })))}

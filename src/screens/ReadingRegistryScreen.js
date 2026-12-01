@@ -9,7 +9,9 @@ import { calculateBacklog, calculateBacklogV2, getAbsoluteEpisodeCount, getWatch
 // Fase 7.3: la cola y la decisión de "marcar leído" viven en el motor puro (src/entertainment/).
 // Fase 7.4a: los vistos salen del historial; la cabecera relee el total de la categoría de la BD.
 import { buildQueue, decideMarkWatched, statusAfterUnmark, watchedCount } from '../entertainment/queue';
-import { canUnmarkFromRegistry } from '../entertainment/seriesDetail';
+// Fase 7.7a1 (D3): las etiquetas de lectura salen de una sola función: «Capítulo N» (estructura vieja:
+// «Sección s · Capítulo e») y, dentro de una frase, «capítulo N».
+import { canUnmarkFromRegistry, episodeLabel, readingChapterPhrase } from '../entertainment/seriesDetail';
 // Fase 7.6c (I6): deslizar para marcar, con «Deshacer».
 import FilaDeslizable from '../components/FilaDeslizable';
 import { useTheme, FONT, RADIUS } from '../contexts/ThemeContext';
@@ -78,12 +80,12 @@ export default function ReadingRegistryScreen({ user, category, onBack }) {
 
     // Fase 7.6c (H13): marca en UNA transacción (markEpisodesWatched: la fila de historial, el puntero y
     // el estado; el título vinculado se refleja ahí) y devuelve la ficha de «Deshacer», o null si no
-    // marcó (orden incorrecto, «Cancelar» en la hoja del último tomo o error). La guarda contra marcas
+    // marcó (orden incorrecto, «Cancelar» en la hoja del último capítulo o error). La guarda contra marcas
     // concurrentes y el aviso con «Deshacer» van en marcarConGuarda.
     const onMarkWatched = async (item) => {
         const decision = decideMarkWatched(item, items, rawSeries);
         if (decision.kind === 'noSeries') return null;
-        if (decision.kind === 'outOfOrder') { informar('Orden incorrecto', `Lee primero el Tomo ${decision.first.episode}.`); return null; }
+        if (decision.kind === 'outOfOrder') { informar('Orden incorrecto', `Lee primero el ${readingChapterPhrase(decision.first)}.`); return null; }
         const { next, isFinal } = decision;
 
         const performUpdate = async (newStatus = 'Mirando') => {
@@ -111,8 +113,8 @@ export default function ReadingRegistryScreen({ user, category, onBack }) {
     };
 
     // Fase 7.6c (ajuste 2): una marca a la vez, por ✓ o deslizando. Mientras una marca está en curso
-    // (escritura y recarga, también con la hoja del último tomo abierta), toda marca nueva se ignora
-    // sin aviso: un doble toque no escribe dos filas del mismo tomo ni da un «Orden incorrecto» falso
+    // (escritura y recarga, también con la hoja del último capítulo abierta), toda marca nueva se ignora
+    // sin aviso: un doble toque no escribe dos filas del mismo capítulo ni da un «Orden incorrecto» falso
     // con datos viejos. Si marcó, el aviso H24 con «Deshacer» (~6 s; uno nuevo reemplaza al anterior,
     // H25). Devuelve si marcó (la fila deslizada vuelve a su lugar si no).
     const marcarConGuarda = async (item) => {
@@ -122,7 +124,7 @@ export default function ReadingRegistryScreen({ user, category, onBack }) {
             const undo = await onMarkWatched(item);
             if (!undo) return false;
             avisoRef.current = avisar({
-                titulo: `Leído Parte ${item.season} · Tomo ${item.episode}`,
+                titulo: `Leído: ${readingChapterPhrase(item)}`,
                 mensaje: item.seriesName,
                 accion: { texto: 'Deshacer', onPress: () => deshacerMarca(item.seriesId, undo) },
                 duracion: 6000,
@@ -143,7 +145,7 @@ export default function ReadingRegistryScreen({ user, category, onBack }) {
         try {
             const res = await db.undoMarkWatched(seriesId, 'reading', undo);
             if (!res.success) {
-                informar('No se pudo deshacer', 'El tomo cambió en otra pantalla o con la sincronización. Revisa la lista.');
+                informar('No se pudo deshacer', 'El capítulo cambió en otra pantalla o con la sincronización. Revisa la lista.');
                 return false;
             }
             await loadData();
@@ -156,10 +158,10 @@ export default function ReadingRegistryScreen({ user, category, onBack }) {
     const onUnmarkWatched = async (item) => {
         // R8: si la obra estaba En espera o Terminado, vuelve a Mirando.
         const series = rawSeries.find(s => s.s_id === item.seriesId);
-        // 7.6b (P4): solo un tomo de la vuelta actual (entre el inicio y el último leído); uno de una
+        // 7.6b (P4): solo un capítulo de la vuelta actual (entre el inicio y el último leído); uno de una
         // vuelta anterior (tras «Volver a leer» o «Reiniciar») se conserva (H7) y no cambia nada.
         if (!canUnmarkFromRegistry(series, { season: item.season, episode: item.episode })) {
-            informar('Vuelta anterior', 'Ese tomo es de una vuelta anterior y se conserva.');
+            informar('Vuelta anterior', 'Ese capítulo es de una vuelta anterior y se conserva.');
             return;
         }
         const status = series ? statusAfterUnmark(series.status) : null;
@@ -182,7 +184,7 @@ export default function ReadingRegistryScreen({ user, category, onBack }) {
                     {/* O15 (7.5b2b): el título completo. */}
                     <Text style={[styles.seriesName, { color: theme.ink }]}>{item.seriesName}</Text>
                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                        <Text style={[styles.episodeInfo, { color: theme.muted, flexShrink: 1 }]} numberOfLines={1} ellipsizeMode="tail">Tomo {item.episode} (Parte {item.season})</Text>
+                        <Text style={[styles.episodeInfo, { color: theme.muted, flexShrink: 1 }]} numberOfLines={1} ellipsizeMode="tail">{episodeLabel({ season: item.season, episode: item.episode }, true)}</Text>
                         {isBacklog && (
                             <View style={[styles.backlogBadge, { backgroundColor: theme.behindFg }]}><Text style={[styles.backlogBadgeText, { color: theme.onDanger }]}>ATRASO</Text></View>
                         )}
@@ -227,10 +229,10 @@ export default function ReadingRegistryScreen({ user, category, onBack }) {
                         {backlogInfo && (
                             <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.headerSubtitle, { color: theme.behindFg }, (backlogInfo.days <= 0 && backlogInfo.items <= 0 && backlogInfo.adelantoItems <= 0) && { color: theme.okFg }, backlogInfo.adelantoItems > 0 && { color: theme.aheadFg }]}>
                                 {backlogInfo.adelantoItems > 0 
-                                    ? `Adelantado: ${backlogInfo.adelantoDays}d, ${backlogInfo.adelantoItems} Tomos`
+                                    ? `Adelantado: ${backlogInfo.adelantoDays}d, ${backlogInfo.adelantoItems} Capítulos`
                                     : (backlogInfo.days <= 0 && backlogInfo.items <= 0) 
                                         ? '¡Al día! 🎉' 
-                                        : `Atraso: ${backlogInfo.days}d, ${backlogInfo.items} Tomos`}
+                                        : `Atraso: ${backlogInfo.days}d, ${backlogInfo.items} Capítulos`}
                             </Text>
                         )}
                     </View>
