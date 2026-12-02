@@ -53,6 +53,24 @@ export function validateReadingRhythm(form: { frequency: any; selectedDays: any 
     return { frequency: modo === 'porDia' || N === 1 ? N : -N };
 }
 
+// Fase 7.7a2 (D7): K = «capítulos seguidos de cada obra», entero de 1 a 99, en el mismo estado de texto
+// del formulario. El campo muestra solo dígitos (máximo 2); vacío o 0 → error 'bloque'.
+export const MAX_DIGITOS_BLOQUE = 2;
+export const textoDeBloque = (entrada: any): string => String(entrada ?? '').replace(/\D/g, '').slice(0, MAX_DIGITOS_BLOQUE);
+// K guardada → texto del formulario (NULL o inválida → «1», como se comporta).
+export const textoDeBloqueGuardado = (blockSize: any): string => {
+    const n = Number(blockSize);
+    return Number.isInteger(n) && n >= 1 && n <= 99 ? String(n) : '1';
+};
+export function validateBlockSize(texto: any): { error: 'bloque' } | { blockSize: number } {
+    const t = String(texto ?? '').trim();
+    if (!new RegExp(`^\\d{1,${MAX_DIGITOS_BLOQUE}}$`).test(t)) return { error: 'bloque' };
+    const n = parseInt(t, 10);
+    return n >= 1 && n <= 99 ? { blockSize: n } : { error: 'bloque' };
+}
+// Badge N3 de la tarjeta de la categoría de lectura: la K guardada (la del formulario), siempre.
+export const blockBadge = (blockSize: any): string => `Bloque: ${textoDeBloqueGuardado(blockSize)} cap.`;
+
 // Badge de la categoría de lectura (7.7a1): «3 cap./día», «1 cap. cada 3 d»; sin ritmo (0 o NULL, de
 // categorías viejas) → «Sin ritmo» (P8).
 export function rhythmBadge(frequency: any): string {

@@ -87,6 +87,7 @@ Estado al cerrar la Fase 6 (2026-11-11, commit `f97227f`), actualizado al cerrar
   - el protocolo completo de producción de siempre (abajo).
 - **Pendiente para el próximo APK de producción** (lista viva; se vacía el día del APK de producción). Producción está en 1.4.12 / vc 26 (Poguis 31 / 12 / 19, 8 migraciones, `user_version` 9):
   - 7.7a1 (`a3cc3bb`, 1.4.13 / vc 27): lectura por capítulos, ritmo en dos modos, D5, límite único y C-f. **Sin SQL.**
+  - 7.7a2 (1.4.14 / vc 28; aplicada, pendiente de verificación en Registro Dev): bloque K y obra «completa». **Con SQL:** la migración 9 de Supabase, `supabase/migrations/20261201000100_bloque_k.sql` (orden: aplicarla y verificarla con `supabase/verificar-fase7-7a2.sql`, 11/11, en Poguis justo antes del `install -r`), y la migración local 10, que corre sola al abrir la app.
 - **Dev siempre antes que producción.** Los experimentos van contra Registro Dev; nunca un APK de producción en un emulador con datos de prueba.
 - **Protocolo de instalación en producción:**
   1. respaldo "antes" desde la app;

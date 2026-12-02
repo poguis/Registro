@@ -3,7 +3,7 @@
 // la misma transacción (rows.ts → outbox).
 //
 // Reglas (claude/DISENO-ENTRETENIMIENTO.md, Cuotas y cambios de ritmo):
-// - Ritmo = cuotas por día (video y lectura) + frecuencia (solo lectura). Nombre, descripción,
+// - Ritmo = cuotas por día (video y lectura) + frecuencia y, desde la 7.7a2, K (solo lectura). Nombre, descripción,
 //   tipo y límite no crean períodos.
 // - Todo cambio de ritmo rige DESDE MAÑANA y nunca recalcula el pasado: el período vigente cierra
 //   con end_date = hoy y se abre uno nuevo desde mañana.
@@ -18,7 +18,10 @@ type Row = Record<string, any>;
 
 export const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-export type Rhythm = { quotas: Record<string, number>; frequency: number | null };
+// Fase 7.7a2 (D8): en lectura el ritmo también lleva K (`blockSize`, «capítulos seguidos de cada
+// obra»). Un período con block_size NULL usa la K de la categoría (NULL = 1) y, al cerrarse, se congela
+// con ella (como la frecuencia). En video, blockSize es siempre null y no cuenta.
+export type Rhythm = { quotas: Record<string, number>; frequency: number | null; blockSize?: number | null };
 export type RhythmAction =
     | { kind: 'update'; id: string; values: Row }
     | { kind: 'insert'; values: Row }
@@ -58,15 +61,31 @@ export function effectiveFrequency(period: Row, category: Row): number | null {
     return cat === null || cat === undefined ? null : Number(cat);
 }
 
+// K válida (entero de 1 a 99) o null.
+const validK = (v: any): number | null => {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    return Number.isInteger(n) && n >= 1 && n <= 99 ? n : null;
+};
+// K de la categoría (NULL o inválida = 1). Solo lectura.
+export const categoryK = (category: Row): number => validK(category.block_size) ?? 1;
+// K efectiva de un período: la suya o, si es NULL, la de la categoría (solo lectura; video → null).
+export function effectiveBlockSize(period: Row, category: Row): number | null {
+    if (category.type !== 'reading') return null;
+    return validK(period ? period.block_size : null) ?? categoryK(category);
+}
+
 const rhythmOf = (period: Row, category: Row): Rhythm => ({
     quotas: normalizeQuotas(period.quotas, Number(category.frequency) || 0),
     frequency: effectiveFrequency(period, category),
+    blockSize: effectiveBlockSize(period, category),
 });
 
-// R11: mismo ritmo por contenido (la frecuencia cuenta solo en lectura).
+// R11: mismo ritmo por contenido (la frecuencia y, desde la 7.7a2, K cuentan solo en lectura).
 export function sameRhythm(a: Rhythm, b: Rhythm, type: string): boolean {
     if (DAYS.some((d) => (a.quotas[d] || 0) !== (b.quotas[d] || 0))) return false;
     if (type === 'reading' && (a.frequency ?? null) !== (b.frequency ?? null)) return false;
+    if (type === 'reading' && (a.blockSize ?? 1) !== (b.blockSize ?? 1)) return false;
     return true;
 }
 
@@ -76,24 +95,30 @@ const covers = (p: Row, date: string) => p.start_date <= date && (!p.end_date ||
 // Cambio de ritmo al guardar la categoría. `periods`: los períodos VIVOS de la categoría;
 // `category`: la fila guardada ANTES del cambio (type, frequency, days_of_week, start_date);
 // `next`: { quotas, frequency } del formulario.
-export function planRhythmChange(args: { periods: Row[]; category: Row; next: { quotas: any; frequency: any }; today: string }): RhythmAction[] {
+// 7.7a2: `next.blockSize` (lectura) = la K del formulario; si no viene, se toma la de la categoría
+// guardada (no cambia K). Los períodos nuevos de lectura guardan su K explícita.
+export function planRhythmChange(args: { periods: Row[]; category: Row; next: { quotas: any; frequency: any; blockSize?: any }; today: string }): RhythmAction[] {
     const { category, next, today } = args;
     const type = category.type;
     const tomorrow = addDays(today, 1);
     const periods = byStart(args.periods);
     const nextFrequency = type === 'reading' && next.frequency !== null && next.frequency !== undefined ? Number(next.frequency) : null;
-    const nextRhythm: Rhythm = { quotas: normalizeQuotas(next.quotas), frequency: nextFrequency };
-    const stored = { quotas: JSON.stringify(next.quotas), frequency: nextFrequency };
+    const nextBlock = type === 'reading' ? (validK(next.blockSize) ?? categoryK(category)) : null;
+    const nextRhythm: Rhythm = { quotas: normalizeQuotas(next.quotas), frequency: nextFrequency, blockSize: nextBlock };
+    const stored: Row = { quotas: JSON.stringify(next.quotas), frequency: nextFrequency };
+    if (type === 'reading') stored.block_size = nextBlock;
 
     // Sin períodos (no debería pasar: la categoría nace con uno): se conserva el ritmo anterior
     // hasta hoy y el nuevo rige desde mañana.
     if (periods.length === 0) {
         const start = category.start_date || today;
-        const before: Rhythm = { quotas: normalizeQuotas(category.days_of_week, Number(category.frequency) || 0), frequency: effectiveFrequency({}, category) };
+        const before: Rhythm = { quotas: normalizeQuotas(category.days_of_week, Number(category.frequency) || 0), frequency: effectiveFrequency({}, category), blockSize: effectiveBlockSize({}, category) };
         if (sameRhythm(before, nextRhythm, type)) return [];
         if (start >= tomorrow) return [{ kind: 'insert', values: { ...stored, start_date: start, end_date: null } }];
+        const previo: Row = { quotas: typeof category.days_of_week === 'string' ? category.days_of_week : JSON.stringify(category.days_of_week ?? {}), frequency: before.frequency, start_date: start, end_date: today };
+        if (type === 'reading') previo.block_size = before.blockSize;
         return [
-            { kind: 'insert', values: { quotas: typeof category.days_of_week === 'string' ? category.days_of_week : JSON.stringify(category.days_of_week ?? {}), frequency: before.frequency, start_date: start, end_date: today } },
+            { kind: 'insert', values: previo },
             { kind: 'insert', values: { ...stored, start_date: tomorrow, end_date: null } },
         ];
     }
@@ -113,9 +138,10 @@ export function planRhythmChange(args: { periods: Row[]; category: Row; next: { 
         return [{ kind: 'update', id: target.id, values: { ...stored } }];
     }
 
-    // El período vigente cierra hoy (congelando su frecuencia NULL) y el nuevo rige desde mañana.
+    // El período vigente cierra hoy (congelando su frecuencia y su K NULL) y el nuevo rige desde mañana.
     const close: Row = { end_date: today };
     if (type === 'reading' && (target.frequency === null || target.frequency === undefined)) close.frequency = effectiveFrequency(target, category);
+    if (type === 'reading' && validK(target.block_size) === null) close.block_size = effectiveBlockSize(target, category);
     return [
         { kind: 'update', id: target.id, values: close },
         { kind: 'insert', values: { ...stored, start_date: tomorrow, end_date: null } },

@@ -1,5 +1,5 @@
-import { getAbsoluteEpisodeCount, getLocalDateString } from '../services/backlogUtils';
-import { currentRound, episodesInRange, isBefore, nextEpisode, pointerOf, statusAfterUnmark, watchedCount, type EpisodeRef } from './queue';
+import { getAbsoluteEpisodeCount, getBlockSizeForDate, getLocalDateString } from '../services/backlogUtils';
+import { blockK, blockStartOffset, currentRound, episodesInRange, isBefore, nextEpisode, pointerOf, statusAfterUnmark, watchedCount, type Bloque, type EpisodeRef } from './queue';
 import { defaultStart, isValidEpisode, startLocked, startOf, structureFromRows } from './start';
 import { checkStructureLocks, structureLocks, type StructureLocks } from './structureLocks';
 // 7.6a: las funciones del punto de inicio también se exponen aquí (las pantallas de detalle importan
@@ -174,9 +174,15 @@ export function canAddSeries(originalList: Row[], category: Row): { ok: true } |
 // 7.6a (H2–H4): sin vistos, el puntero y el inicio de la vuelta (initial_*) quedan en el punto de
 // inicio elegido; con vistos (`startLocked`) no se escriben ni el puntero (se mueve con la grilla) ni
 // el inicio. Cada temporada lleva su marca de capítulo 0.
+// 7.7a2 (solo lectura, con `bloque`): al crear, interleave_offset = r0·K (bloque completo al final de
+// la vuelta en curso, D10) y read_whole del interruptor. Al editar, read_whole y, si cambió y la obra
+// GUARDADA (`saved`, de originalList) tiene leídos, el ajuste de N1: interleave_offset ± leídos, para
+// que su siguiente capítulo quede en la misma vuelta. Sin leídos no se escribe interleave_offset.
+// Sin `bloque` (video), lo de siempre.
 export function buildSeriesSave(args: {
     category: Row; name: string; description: string; status: string; currentSeason: any; currentEpisode: any;
     validSeasons: Row[]; isEditing: boolean; originalList: Row[]; startLocked?: boolean;
+    bloque?: Bloque | null; readWhole?: boolean; saved?: Row | null;
 }): { seriesData: Row; seasonsData: Row[] } {
     const { category, name, description, status, currentSeason, currentEpisode, validSeasons, isEditing, originalList } = args;
     const seriesData: Row = {
@@ -197,12 +203,43 @@ export function buildSeriesSave(args: {
         episode_count: parseInt(s.episodes),
         has_episode_zero: s.zero ? 1 : 0,
     }));
+    const lectura = !!(args.bloque && args.bloque.lectura);
     if (!isEditing) {
         seriesData.sort_order = originalList.filter(isActive).length + 1;
-        seriesData.interleave_offset = currentRound(originalList) ?? 0;
+        seriesData.interleave_offset = (currentRound(originalList, args.bloque) ?? 0) * blockK(args.bloque);
+        if (lectura) seriesData.read_whole = args.readWhole ? 1 : 0;
+    } else if (lectura) {
+        const nuevo = args.readWhole ? 1 : 0;
+        seriesData.read_whole = nuevo;
+        const saved = args.saved;
+        const antes = saved && Number(saved.read_whole) === 1 ? 1 : 0;
+        const leidos = saved ? watchedCount(saved) : 0;
+        if (saved && nuevo !== antes && leidos > 0) {
+            seriesData.interleave_offset = (saved.interleave_offset || 0) + (nuevo ? leidos : -leidos);
+        }
     }
     return { seriesData, seasonsData };
 }
+
+// 7.7a2 (D9, N2): el interruptor «Leer completa» se ofrece si el total de capítulos (contando el
+// Capítulo 0) supera la K guardada en la categoría. Acepta filas del formulario ({ episodes, zero }) o
+// de la obra ({ episode_count, has_episode_zero }).
+export const categoryBlockSize = (category: Row | null | undefined): number => {
+    const n = Number(category && category.block_size);
+    return Number.isInteger(n) && n >= 1 && n <= 99 ? n : 1;
+};
+export function totalChapters(rows: Row[] | null | undefined): number {
+    return (rows || []).reduce((acc, r) => {
+        const n = parseInt(r.episodes ?? r.episode_count, 10);
+        return acc + (Number.isFinite(n) && n > 0 ? n : 0) + (r.zero || Number(r.has_episode_zero) === 1 ? 1 : 0);
+    }, 0);
+}
+export const canReadWhole = (rows: Row[] | null | undefined, kCategoria: number): boolean => totalChapters(rows) > kCategoria;
+
+// 7.7a2 (D8): el bloque de lectura de HOY (la K del período que cubre la fecha; la pantalla pasa la
+// fecha, aquí no se lee el reloj).
+export const readingBlock = (category: Row | null | undefined, date: Date): Bloque =>
+    ({ k: getBlockSizeForDate(date, category), lectura: true });
 
 // Filas de temporadas del formulario: { number, episodes, zero }, numeradas desde 1; la temporada 0
 // (7.6a, «Temporada 0 (especiales)») es una fila number 0 que va siempre primera. La nueva toma el
@@ -306,11 +343,13 @@ export type TogglePauseDecision =
 // curso con su propio progreso, interleave_offset = r0 − vistos (puede ser negativo), y CONSERVA
 // su sort_order: dentro de esa vuelta sale en la posición que siempre tuvo y no baja en "Viendo"
 // (solo las series nuevas van al final). Si no hay otras series en la cola, el offset no cambia.
-export function decideTogglePause(series: Row, originalList: Row[]): TogglePauseDecision {
+// 7.7a2 (D10, T5): en lectura (`bloque`) entra con un bloque completo (blockStartOffset) y conserva su
+// sort_order. Sin `bloque`, r0 − vistos (lo de siempre).
+export function decideTogglePause(series: Row, originalList: Row[], bloque?: Bloque | null): TogglePauseDecision {
     if (series.status === 'Pausado') {
         const others = originalList.filter((s) => s.id !== series.id);
-        const r0 = currentRound(others);
-        const interleaveOffset = r0 === null ? (series.interleave_offset || 0) : r0 - watchedCount(series);
+        const r0 = currentRound(others, bloque);
+        const interleaveOffset = r0 === null ? (series.interleave_offset || 0) : blockStartOffset(series, r0, bloque);
         return { action: 'resume', status: 'Mirando', interleaveOffset };
     }
     if (series.status === 'Mirando' || series.status === 'Nueva') return { action: 'pause', status: 'Pausado' };

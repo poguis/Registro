@@ -596,11 +596,15 @@ seccion('8. Comprobaciones estáticas (con controles negativos)');
     check(`la ✕ de Vistos / Leídos (onUnmarkWatched) idéntica a ${REF} en los dos Registros (H26: sin «Deshacer»; en lectura, salvo el texto «capítulo» de la 7.7a1); control negativo detectado`,
         ['video', 'reading'].every((t) => fn(src[t], 'onUnmarkWatched').length > 0 && normalTexto(t, fn(src[t], 'onUnmarkWatched')) === fn(refReg[t], 'onUnmarkWatched'))
         && fn(src.video.replace("informar('Vuelta anterior'", "avisar('Vuelta anterior'"), 'onUnmarkWatched') !== fn(refReg.video, 'onUnmarkWatched'));
-    const nMig = readdirSync('supabase/migrations').filter((x) => x.endsWith('.sql')).length;
-    const sinDif = spawnSync('git', ['diff', '--quiet', REF, '--', 'supabase', 'src/sync', 'src/data/db', 'src/services/migrations.js'], { encoding: 'utf8' }).status === 0;
+    // 7.7a2 (cambio declarado): la 7.7a2 sí cambia el esquema (migración local 10 y la 9 de Supabase),
+    // así que la comprobación pasa a ser sobre el commit de la 7.6c: 4331f6f..2b1703d sin cambios en
+    // esas carpetas, y la 7.6c dejó LATEST_VERSION en 9 y 8 migraciones de Supabase.
+    const nMig = (spawnSync('git', ['ls-tree', '--name-only', '2b1703d', 'supabase/migrations/'], { encoding: 'utf8' }).stdout || '').split('\n').filter((x) => x.endsWith('.sql')).length;
+    const uv76c = Number((/version:\s*(\d+),\s*\n\s*description:[^\n]*\n\s*requiresBackup[^\n]*\n\s*up: migration\d+,\s*\n\s*\},\s*\n\];/.exec(spawnSync('git', ['show', '2b1703d:src/services/migrations.js'], { encoding: 'utf8' }).stdout || '') || [])[1]);
+    const sinDif = spawnSync('git', ['diff', '--quiet', REF, '2b1703d', '--', 'supabase', 'src/sync', 'src/data/db', 'src/services/migrations.js'], { encoding: 'utf8' }).status === 0;
     const esquemaOk = (uv, n, d) => uv === 9 && n === 8 && d;
-    check(`sin esquema: LATEST_VERSION ${LATEST_VERSION}, ${nMig} migraciones de Supabase y nada cambiado en supabase/, src/sync, src/data/db ni migrations.js desde ${REF}; control negativo detectado`,
-        esquemaOk(LATEST_VERSION, nMig, sinDif) && !esquemaOk(10, nMig, sinDif));
+    check(`sin esquema en la 7.6c: LATEST_VERSION ${uv76c} y ${nMig} migraciones de Supabase en 2b1703d, y nada cambiado en supabase/, src/sync, src/data/db ni migrations.js entre ${REF} y 2b1703d; control negativo detectado`,
+        esquemaOk(uv76c, nMig, sinDif) && !esquemaOk(10, nMig, sinDif));
     const FILA = leer('src/components/FilaDeslizable.js');
     const gestoOk = (f, s1, s2) => /onPanResponderTerminationRequest: \(\) => false/.test(f) && /onShouldBlockNativeResponder: \(\) => true/.test(f)
         && /useNativeDriver: true/.test(f) && /deberiaCapturar\(g\)/.test(f) && /decidirSuelta\(/.test(f)

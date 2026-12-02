@@ -92,7 +92,9 @@ const TODOS = { Monday: 1, Tuesday: 1, Wednesday: 1, Thursday: 1, Friday: 1, Sat
 const NINGUNO = { Monday: 0, Tuesday: 0, Wednesday: 0, Thursday: 0, Friday: 0, Saturday: 0, Sunday: 0 };
 const dia = (n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return utils.getLocalDateString(d); };
 const lbl = (s) => `T${s.current_season}C${s.current_episode}`;
-const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...motorVinculo, link: null, newType: null, newStartYear: '', ...deps });
+// 7.7a2 (ajuste de arnés declarado): el estado nuevo de los formularios (blockSize, readWhole) y la
+// categoría de las colocaciones (null → K = 1, lo de antes).
+const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...motorVinculo, link: null, newType: null, newStartYear: '', blockSize: '1', setBlockSize: () => {}, readWhole: false, setReadWhole: () => {}, category: null, currentCategory: null, ...deps });
 
 // Hojas (useSheet) que registran; confirm elige la primera acción cuyo texto está en la lista.
 function hojas(eleccion = []) {
@@ -738,11 +740,16 @@ seccion('10. Estáticas con controles negativos');
         `distintas: ${[...distintasSalvoD5(vid, vidRef, 20), ...distintasSalvoD5(regV, regVRef, 7)].join(', ') || 'ninguna'}`);
 
     // 5. Nada fuera de alcance; sin esquema.
-    const sinDif = spawnSync('git', ['diff', '--quiet', REF, '--', 'src/data', 'src/sync', 'src/services/db.js', 'supabase', 'src/entertainment/queue.ts', 'src/services/migrations.js'], { encoding: 'utf8' }).status === 0;
-    const nMig = readdirSync('supabase/migrations').filter((x) => x.endsWith('.sql')).length;
+    // 7.7a2 (cambio declarado): la 7.7a2 cambia el esquema y la cola, así que la comprobación pasa a ser
+    // sobre el commit de la 7.7a1: 2b1703d..a3cc3bb sin cambios en esas carpetas, con LATEST_VERSION 9 y
+    // 8 migraciones de Supabase en a3cc3bb.
+    const FIN_77A1 = 'a3cc3bb';
+    const sinDif = spawnSync('git', ['diff', '--quiet', REF, FIN_77A1, '--', 'src/data', 'src/sync', 'src/services/db.js', 'supabase', 'src/entertainment/queue.ts', 'src/services/migrations.js'], { encoding: 'utf8' }).status === 0;
+    const nMig = (spawnSync('git', ['ls-tree', '--name-only', FIN_77A1, 'supabase/migrations/'], { encoding: 'utf8' }).stdout || '').split('\n').filter((x) => x.endsWith('.sql')).length;
+    const uv77a1 = Math.max(...[...(spawnSync('git', ['show', `${FIN_77A1}:src/services/migrations.js`], { encoding: 'utf8' }).stdout || '').matchAll(/^\s*version:\s*(\d+),/gm)].map((m) => Number(m[1])));
     const esquemaOk = (uv, n, d) => uv === 9 && n === 8 && d;
-    check(`sin cambios en src/data, src/sync, db.js, supabase, queue.ts ni migrations.js desde ${REF}; LATEST_VERSION ${LATEST_VERSION} y ${nMig} migraciones de Supabase; control negativo detectado`,
-        esquemaOk(LATEST_VERSION, nMig, sinDif) && !esquemaOk(10, nMig, sinDif));
+    check(`sin cambios en src/data, src/sync, db.js, supabase, queue.ts ni migrations.js entre ${REF} y ${FIN_77A1}; LATEST_VERSION ${uv77a1} y ${nMig} migraciones de Supabase en ${FIN_77A1}; control negativo detectado`,
+        esquemaOk(uv77a1, nMig, sinDif) && !esquemaOk(10, nMig, sinDif));
 }
 
 // =============================================================================================
@@ -790,7 +797,9 @@ seccion('11. C-f: días de atraso / adelanto en lectura con frecuencia positiva 
 seccion('12. Versión');
 {
     const app = JSON.parse(leer('app.json')).expo;
-    check('versión 1.4.13 / versionCode 27', app.version === '1.4.13' && app.android.versionCode === 27, `${app.version} / ${app.android.versionCode}`);
+    // 7.7a2 (cambio declarado): «al menos» (la 7.7a2 sube a 1.4.14 / 28).
+    const versionNum = app.version.split('.').map(Number).reduce((a, n) => a * 1000 + n, 0);
+    check('versión al menos 1.4.13 / versionCode 27', versionNum >= 1004013 && app.android.versionCode >= 27, `${app.version} / ${app.android.versionCode}`);
 }
 
 try { rmSync(WORK, { recursive: true, force: true }); } catch { /* conexiones abiertas en Windows */ }

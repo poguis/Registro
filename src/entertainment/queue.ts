@@ -113,41 +113,73 @@ export function episodesForSeries(series: Row): QueueItem[] {
     return episodes;
 }
 
-// Progreso de orden: vistos + interleave_offset (el offset solo ordena; puede ser negativo).
-export const orderProgress = (series: Row): number => watchedCount(series) + (series.interleave_offset || 0);
+// Fase 7.7a2 (bloque K y obra «completa», D7–D10 y N1–N5 en claude/DISENO-ENTRETENIMIENTO.md).
+// `bloque` = { k, lectura: true }: lo pasan SOLO las pantallas de lectura (readingBlock, con la K
+// vigente HOY). Sin `bloque` (video, y lectura con K = 1 sin obras completas) todo es exactamente lo
+// de antes: K = 1 y `read_whole` no cuenta (P2).
+export type Bloque = { k: number; lectura: boolean };
+export const blockK = (bloque?: Bloque | null): number =>
+    (bloque && Number.isInteger(bloque.k) && bloque.k >= 1 ? bloque.k : 1);
+// Obra «completa» (D9): se lee seguida, en un solo bloque. Solo en lectura.
+export const isWhole = (series: Row, bloque?: Bloque | null): boolean =>
+    !!(bloque && bloque.lectura && Number(series.read_whole) === 1);
 
-// Cola intercalada: una vuelta = 1 capítulo por serie. El k-ésimo pendiente de una serie va en la
-// vuelta progreso + k; dentro de una vuelta se ordena por la posición de la serie en la lista
-// (getFullWatchlist ordena por sort_order) y desempata sort_order.
-export function buildQueue(watchlist: Row[]): QueueItem[] {
-    const all: QueueItem[] = [];
+// Progreso de orden P (en capítulos; puede ser negativo): vistos + interleave_offset. En una obra
+// completa P = interleave_offset solo: marcar no la mueve de su vuelta (anclada al entrar).
+export const orderProgress = (series: Row, bloque?: Bloque | null): number =>
+    (isWhole(series, bloque) ? 0 : watchedCount(series)) + (series.interleave_offset || 0);
+
+// Vuelta del pendiente `index` (0 = el primero) de una serie: floor((P + index) / K); en una obra
+// completa, todos sus pendientes en floor(P / K). Con K = 1, P + index (lo de siempre).
+export const roundOf = (series: Row, index: number, bloque?: Bloque | null): number => {
+    const k = blockK(bloque);
+    const p = orderProgress(series, bloque);
+    return Math.floor((isWhole(series, bloque) ? p : p + index) / k);
+};
+
+// Offset que deja el primer pendiente de la serie al inicio de un bloque de la vuelta r0 (D10):
+// r0·K − (vistos tras `marked` marcas); en una obra completa, r0·K. Con K = 1, r0 − vistos.
+export const blockStartOffset = (series: Row, r0: number, bloque?: Bloque | null, marked = 0): number =>
+    r0 * blockK(bloque) - (isWhole(series, bloque) ? 0 : watchedCount(series) + marked);
+
+// Cola intercalada. El pendiente `index` de una serie va en la vuelta roundOf (con K = 1: progreso +
+// index, una vuelta = 1 capítulo por serie); dentro de una vuelta se ordena por la posición de la
+// serie en la lista (getFullWatchlist ordena por sort_order), desempata sort_order y, ajuste 1 de la
+// 7.7a2, la posición del capítulo dentro de su serie (explícita: no depende de que el ordenamiento
+// sea estable). interleavedOrder y sortOrder de cada elemento no cambian.
+const BATCH_SIZE = 1000000;
+export type QueueEntry = { ep: QueueItem; index: number };
+export function decorateQueue(watchlist: Row[], bloque?: Bloque | null): QueueEntry[] {
+    const all: QueueEntry[] = [];
     watchlist.forEach((series, sIndex) => {
-        const seriesEpisodes = episodesForSeries(series);
-        const baseCount = orderProgress(series);
-        seriesEpisodes.forEach((ep, index) => {
-            const BATCH_SIZE = 1000000;
-            ep.interleavedOrder = ((baseCount + index) * BATCH_SIZE + sIndex);
+        episodesForSeries(series).forEach((ep, index) => {
+            ep.interleavedOrder = roundOf(series, index, bloque) * BATCH_SIZE + sIndex;
             ep.sortOrder = series.sort_order || 0;
-            all.push(ep);
+            all.push({ ep, index });
         });
-    });
-    all.sort((a, b) => {
-        if (a.interleavedOrder !== b.interleavedOrder) return (a.interleavedOrder as number) - (b.interleavedOrder as number);
-        return (a.sortOrder as number) - (b.sortOrder as number);
     });
     return all;
 }
+export function compareQueueEntries(a: QueueEntry, b: QueueEntry): number {
+    if (a.ep.interleavedOrder !== b.ep.interleavedOrder) return (a.ep.interleavedOrder as number) - (b.ep.interleavedOrder as number);
+    if (a.ep.sortOrder !== b.ep.sortOrder) return (a.ep.sortOrder as number) - (b.ep.sortOrder as number);
+    return a.index - b.index;
+}
+export function buildQueue(watchlist: Row[], bloque?: Bloque | null): QueueItem[] {
+    return decorateQueue(watchlist, bloque).sort(compareQueueEntries).map((x) => x.ep);
+}
 
-// Ciclo actual (r0): la vuelta del primero de la cola = el menor progreso de orden entre las
-// series que están en la cola (Nueva o Mirando con al menos un pendiente). null si no hay
-// ninguna. Acepta series con `seasons` y `watched_count` (detalle o getFullWatchlist).
-export function currentRound(seriesList: Row[]): number | null {
+// Ciclo actual (r0): la vuelta del primero de la cola = la menor vuelta del primer pendiente entre
+// las series que están en la cola (Nueva o Mirando con al menos un pendiente). null si no hay
+// ninguna. Con K = 1 es el menor progreso de orden (lo de siempre). Acepta series con `seasons` y
+// `watched_count` (detalle o getFullWatchlist).
+export function currentRound(seriesList: Row[], bloque?: Bloque | null): number | null {
     let r0: number | null = null;
     for (const s of seriesList) {
         if (s.status !== 'Nueva' && s.status !== 'Mirando') continue;
         if (episodesForSeries({ ...s, s_id: s.s_id ?? s.id }).length === 0) continue;
-        const p = orderProgress(s);
-        if (r0 === null || p < r0) r0 = p;
+        const r = roundOf(s, 0, bloque);
+        if (r0 === null || r < r0) r0 = r;
     }
     return r0;
 }

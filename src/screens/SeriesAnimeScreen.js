@@ -11,6 +11,8 @@ import { calculateBacklog, getLocalDateString } from '../services/backlogUtils';
 // Fase 7.7a1 (D4): el ritmo de lectura en dos modos («N por día» / «1 cada N días»), sin negativos en
 // pantalla, sobre el mismo estado `frequency` (texto con signo).
 import { validateCategoryForm, canEditStartDate, ritmoDeTexto, textoDeRitmo, validateReadingRhythm, rhythmBadge, MAX_DIGITOS_RITMO } from '../entertainment/category';
+// Fase 7.7a2 (D7, N3): K de lectura («capítulos seguidos de cada obra») y su badge.
+import { textoDeBloque, textoDeBloqueGuardado, validateBlockSize, blockBadge, MAX_DIGITOS_BLOQUE } from '../entertainment/category';
 import HojaConTeclado, { ScrollDeHoja } from '../components/HojaConTeclado';
 
 const DAYS = [
@@ -149,6 +151,8 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
     const [frequency, setFrequency] = useState('');
     const [seriesCount, setSeriesCount] = useState('');
     const [description, setDescription] = useState('');
+    // Fase 7.7a2 (D7): K de lectura («capítulos seguidos de cada obra»), como texto de dígitos.
+    const [blockSize, setBlockSize] = useState('1');
 
     // Calendar State
     const [calendarVisible, setCalendarVisible] = useState(false);
@@ -193,6 +197,7 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
             setFrequency(String(item.frequency || ''));
             setSeriesCount(String(item.series_count || ''));
             setDescription(item.description || '');
+            setBlockSize(textoDeBloqueGuardado(item.block_size)); // 7.7a2: NULL → «1» (P6)
         } else {
             setIsEditing(false);
             setStartDateLocked(false);
@@ -204,6 +209,7 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
             setFrequency('');
             setSeriesCount('');
             setDescription('');
+            setBlockSize('1'); // 7.7a2 (D7): por defecto 1
         }
         setModalVisible(true);
     };
@@ -243,6 +249,12 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
             if (ritmo.error === 'ritmo') { informar('Error', 'El ritmo es obligatorio: un número entero de 1 o más.'); return; }
             if (ritmo.error === 'dias') { informar('Error', 'Elige al menos un día de lectura.'); return; }
         }
+        // 7.7a2 (D7): K, después de los días (orden nombre → límite → ritmo → días → bloque).
+        let bloque = null;
+        if (type === 'reading') {
+            bloque = validateBlockSize(blockSize);
+            if (bloque.error === 'bloque') { informar('Error', 'Los capítulos seguidos deben ser un número entero de 1 a 99.'); return; }
+        }
 
         const data = {
             name,
@@ -251,7 +263,9 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
             daysOfWeek: selectedDays,
             frequency: ritmo ? ritmo.frequency : (parseInt(frequency) || 0),
             seriesCount: validation.seriesCount,
-            description
+            description,
+            // 7.7a2: K solo en lectura (en video el dato queda igual que antes).
+            ...(bloque ? { blockSize: bloque.blockSize } : {})
         };
 
         let result;
@@ -445,6 +459,16 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
                                     <Text style={styles.badgeIcon}>⏱️</Text>
                                     <Text style={[styles.badgeText, { color: theme.tones.morado.fg }]} numberOfLines={1}>
                                         {rhythmBadge(item.frequency)}
+                                    </Text>
+                                </View>
+                            )}
+
+                            {/* 7.7a2 (N3): K guardada de la categoría de lectura, siempre visible (también con 1). */}
+                            {item.type === 'reading' && (
+                                <View style={[styles.badge, { backgroundColor: theme.tones.azul.bg }]}>
+                                    <Text style={styles.badgeIcon}>📚</Text>
+                                    <Text style={[styles.badgeText, { color: theme.tones.azul.fg }]} numberOfLines={1}>
+                                        {blockBadge(item.block_size)}
                                     </Text>
                                 </View>
                             )}
@@ -648,6 +672,19 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
                                         onChangeText={(val) => setFrequency(textoDeRitmo(ritmoDeTexto(frequency).modo, val))}
                                     />
                                     <Text style={styles.hintText}>Cuenta solo los días marcados.</Text>
+
+                                    {/* 7.7a2 (D7): K, solo dígitos (máximo 2); el cambio rige desde mañana (D8). */}
+                                    <Text style={[styles.label, { color: theme.ink }]}>Capítulos seguidos de cada obra</Text>
+                                    <TextInput
+                                        style={[styles.input, { backgroundColor: theme.raised, color: theme.ink, borderColor: theme.line }]}
+                                        placeholder="1"
+                                        placeholderTextColor={theme.muted}
+                                        keyboardType="number-pad"
+                                        maxLength={MAX_DIGITOS_BLOQUE}
+                                        value={blockSize}
+                                        onChangeText={(val) => setBlockSize(textoDeBloque(val))}
+                                    />
+                                    <Text style={styles.hintText}>1 = alterna de a un capítulo por obra.</Text>
                                 </>
                             )}
 

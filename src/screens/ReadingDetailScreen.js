@@ -25,6 +25,8 @@ import {
     seasonEditState, episodeZeroLocked,
     // Fase 7.7a1 (D2, D3): una sola lista de capítulos; etiquetas «Capítulo N»; estructura vieja por secciones.
     readingChapterPhrase, readingShortRange, isLegacyReadingStructure,
+    // Fase 7.7a2: la K de hoy (readingBlock) y el interruptor «Leer completa» (canReadWhole, N2).
+    readingBlock, canReadWhole, categoryBlockSize,
 } from '../entertainment/seriesDetail';
 import { watchedCount } from '../entertainment/queue';
 import PuntoInicio from '../components/PuntoInicio';
@@ -57,6 +59,8 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
     // { number, episodes (capítulos), zero } (7.6a: zero = «Capítulo 0»). Fase 7.7a1 (D2): una sola fila,
     // number 1; varias filas o la fila 0 solo llegan de obras viejas (se guardan tal cual).
     const [seasons, setSeasons] = useState([{ number: 1, episodes: '' }]);
+    // Fase 7.7a2 (D9): «Leer completa (sin alternar)» de la obra del formulario.
+    const [readWhole, setReadWhole] = useState(false);
 
     // Progress Grid Modal
     const [progressModalVisible, setProgressModalVisible] = useState(false);
@@ -225,6 +229,7 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
         } else {
             setSeasons([{ number: 1, episodes: '' }]);
         }
+        setReadWhole(Number(series.read_whole) === 1); // 7.7a2 (D9)
         setModalVisible(true);
     };
 
@@ -303,9 +308,14 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
             linkArg = { newTitle: nt.newTitle };
         }
 
+        // 7.7a2: la K de hoy (colocación con bloque completo, D10), «completa» (D9) y la obra guardada
+        // para N1 (sus leídos salen de originalList).
         const { seriesData, seasonsData } = buildSeriesSave({
             category, name, description, status, currentSeason, currentEpisode, validSeasons, isEditing, originalList,
             startLocked: ctx.startLocked,
+            bloque: readingBlock(currentCategory || category, new Date()),
+            readWhole,
+            saved: isEditing ? originalList.find((s) => s.id === editingSeriesId) : null,
         });
 
         let result;
@@ -333,6 +343,7 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
         setSeasons([{ number: 1, episodes: '' }]);
         setCurrentSeason(1);
         setCurrentEpisode(1);
+        setReadWhole(false); // 7.7a2
         clearLinkChoice();
     };
 
@@ -411,7 +422,8 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
         // Hacia adelante: marca leídos hasta el tocado (una fila de historial por capítulo).
         const mark = async (status) => {
             const progress = { ...plan.pointer, status };
-            if (plan.reopens && status === 'Mirando') progress.placement = resumePlacement(series, originalList, plan.episodes.length);
+            // 7.7a2 (D10, T6): con un bloque completo, con la K de hoy.
+            if (plan.reopens && status === 'Mirando') progress.placement = resumePlacement(series, originalList, plan.episodes.length, readingBlock(currentCategory || category, new Date()));
             const result = await db.markEpisodesWatched(seriesId, category.type, plan.episodes, progress, Date.now());
             if (result.success) refresh(plan.pointer, status);
         };
@@ -516,7 +528,7 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
             return;
         }
         if (decision.kind !== 'continue') return;
-        const { interleaveOffset } = resumePlacement(item, originalList);
+        const { interleaveOffset } = resumePlacement(item, originalList, 0, readingBlock(currentCategory || category, new Date())); // 7.7a2 (D10)
         const result = await db.resumeSeries(item.id, { mode: 'continue', pointer: decision.pointer, interleaveOffset });
         if (result.success) {
             setCurrentStatusTab('Viendo');
@@ -535,7 +547,7 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
         const decision = decideRewatch(serie, inicio);
         let result = null;
         if (decision.kind === 'rewatch') {
-            const { interleaveOffset } = resumePlacement(serie, originalList);
+            const { interleaveOffset } = resumePlacement(serie, originalList, 0, readingBlock(currentCategory || category, new Date())); // 7.7a2 (D10)
             result = await db.resumeSeries(serie.id, { mode: 'rewatch', pointer: decision.pointer, interleaveOffset });
         }
         setRewatchSeries(null);
@@ -596,7 +608,7 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
     };
 
     const handleTogglePauseSeries = async (series) => {
-        const decision = decideTogglePause(series, originalList);
+        const decision = decideTogglePause(series, originalList, readingBlock(currentCategory || category, new Date())); // 7.7a2 (D10, T5)
 
         if (decision.action === 'resume') {
             const result = await db.updateSeriesProgress(
@@ -662,6 +674,12 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
                             <View style={[styles.badge, badgeStyle, { marginTop: 0 }]}>
                                 <Text style={[styles.badgeText, { color: tone.fg }]} numberOfLines={1}>{item.status}</Text>
                             </View>
+                            {/* 7.7a2 (N5): chip «Completa» al lado del estado. */}
+                            {Number(item.read_whole) === 1 && (
+                                <View style={[styles.badge, { backgroundColor: theme.tones.azul.bg, marginTop: 0 }]}>
+                                    <Text style={[styles.badgeText, { color: theme.tones.azul.fg }]} numberOfLines={1}>Completa</Text>
+                                </View>
+                            )}
                             {/* 7.6b (H5): «Reanudar» solo en las tarjetas de En espera y Terminado. */}
                             {!isViendo && canResume(item) && (
                                 <TouchableOpacity
@@ -882,6 +900,22 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
                                 </View>
                             )}
 
+                            {/* 7.7a2 (D9, N2): «Leer completa», solo si el total de capítulos (con el Capítulo 0)
+                                supera la K guardada en la categoría; sin teclado. Oculto, lo guardado se conserva. */}
+                            {canReadWhole(seasons, categoryBlockSize(currentCategory || category)) && (
+                                <TouchableOpacity
+                                    accessibilityRole="switch"
+                                    accessibilityState={{ checked: readWhole }}
+                                    accessibilityLabel="Leer completa (sin alternar)"
+                                    onPress={() => setReadWhole(!readWhole)}
+                                    style={[styles.wholeToggle, { backgroundColor: readWhole ? theme.accent : theme.raised, borderColor: readWhole ? theme.accent : theme.lineStrong }]}
+                                >
+                                    <Text style={[styles.wholeToggleText, { color: readWhole ? theme.onAccent : theme.ink }]}>
+                                        {readWhole ? '✓ ' : ''}Leer completa (sin alternar)
+                                    </Text>
+                                </TouchableOpacity>
+                            )}
+
                             {/* 7.6a (H2, H4): el punto de inicio, en un panel dentro de este formulario (sin teclado). */}
                             <Text style={[styles.modalSubtitle, { color: theme.ink, marginTop: 20 }]}>Punto de inicio</Text>
                             <PuntoInicio
@@ -1046,6 +1080,9 @@ const styles = StyleSheet.create({
     // 7.6a: la chip «Capítulo 0» (7.7a1: ya no hay especiales ni partes).
     zeroChip: { minHeight: 40, borderWidth: 1, borderRadius: RADIUS.sm, paddingHorizontal: 10, justifyContent: 'center', flexShrink: 0 },
     zeroChipText: { fontFamily: FONT.semibold, fontSize: 13 },
+    // 7.7a2 (D9): el interruptor «Leer completa (sin alternar)», ≥ 52 de alto como los botones de los formularios.
+    wholeToggle: { minHeight: 52, borderWidth: 1, borderRadius: RADIUS.sm, paddingHorizontal: 14, justifyContent: 'center', marginTop: 12 },
+    wholeToggleText: { fontFamily: FONT.semibold, fontSize: 15 },
     // Corrección O17: «mín. N» al final de la fila de capítulos.
     seasonMark: { fontFamily: FONT.medium, fontSize: 12, flexShrink: 0 },
     gridItemBefore: { opacity: 0.45 },

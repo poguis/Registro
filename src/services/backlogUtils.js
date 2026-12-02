@@ -63,6 +63,26 @@ export const getFrequencyForDate = (date, category) => {
     return category.frequency;
 };
 
+// Fase 7.7a2 (D7, D8): K («capítulos seguidos de cada obra») vigente en una fecha, solo en lectura =
+// la del período del historial que la cubre o, si ese período no la tiene (NULL), la de la
+// categoría; sin ninguna, 1. Entero de 1 a 99 (un valor fuera de rango cuenta como ausente). En video,
+// siempre 1.
+const validBlockSize = (v) => {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    return Number.isInteger(n) && n >= 1 && n <= 99 ? n : null;
+};
+export const getBlockSizeForDate = (date, category) => {
+    if (!category || category.type !== 'reading') return 1;
+    const dStr = getLocalDateString(date);
+    const history = category.quotas_history || [];
+    const record = history.find(h => dStr >= h.start_date && dStr <= (h.end_date || '9999-12-31'));
+    const own = record ? validBlockSize(record.block_size) : null;
+    if (own !== null) return own;
+    const cat = validBlockSize(category.block_size);
+    return cat !== null ? cat : 1;
+};
+
 const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b));
 const lcm = (a, b) => (a / gcd(a, b)) * b;
 

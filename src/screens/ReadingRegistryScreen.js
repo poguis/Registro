@@ -11,7 +11,7 @@ import { calculateBacklog, calculateBacklogV2, getAbsoluteEpisodeCount, getWatch
 import { buildQueue, decideMarkWatched, statusAfterUnmark, watchedCount } from '../entertainment/queue';
 // Fase 7.7a1 (D3): las etiquetas de lectura salen de una sola función: «Capítulo N» (estructura vieja:
 // «Sección s · Capítulo e») y, dentro de una frase, «capítulo N».
-import { canUnmarkFromRegistry, episodeLabel, readingChapterPhrase } from '../entertainment/seriesDetail';
+import { canUnmarkFromRegistry, episodeLabel, readingChapterPhrase, readingBlock } from '../entertainment/seriesDetail';
 // Fase 7.6c (I6): deslizar para marcar, con «Deshacer».
 import FilaDeslizable from '../components/FilaDeslizable';
 import { useTheme, FONT, RADIUS } from '../contexts/ThemeContext';
@@ -64,7 +64,8 @@ export default function ReadingRegistryScreen({ user, category, onBack }) {
                         adelantoDays: calc.adelantoDays
                     });
                 }
-                const pendingList = buildQueue(seriesResult.data);
+                // 7.7a2 (D8, N4): la cola con la K vigente HOY y las obras «completas»; marcar no cambia.
+                const pendingList = buildQueue(seriesResult.data, readingBlock(effectiveCategory, new Date()));
                 let watchedList = historyResult.success ? historyResult.data.map(h => ({ uniqueId: `${h.series_id}-s${h.season_number}-e${h.episode_number}-rh${h.id}`, seriesId: h.series_id, seriesName: h.s_name, season: h.season_number, episode: h.episode_number, status: 'watched', readAt: h.read_at })) : [];
                 setCounts({ pending: pendingList.length, watched: watchedList.length });
                 setItems(currentTab === 'pending' ? pendingList : watchedList);

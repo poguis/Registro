@@ -20,11 +20,14 @@ export const COLUMNS: Record<string, Record<string, Kind>> = {
     balance_history: { amount: 'money', category: 'text', description: 'text' },
     finance_categories: { name: 'text', icon: 'text' },
     services: { name: 'text', type: 'text', status: 'text', original_value: 'money', additional_value: 'money', total_value: 'money' },
-    entertainment_categories: { name: 'text', type: 'text', start_date: 'date', days_of_week: 'days_of_week', frequency: 'int', series_count: 'int', description: 'text' },
+    // block_size (Fase 7.7a2, migración local 10 / Supabase 20261201000100): K de lectura («capítulos
+    // seguidos de cada obra», 1–99); NULL en video y en las categorías de antes (= 1).
+    entertainment_categories: { name: 'text', type: 'text', start_date: 'date', days_of_week: 'days_of_week', frequency: 'int', series_count: 'int', description: 'text', block_size: 'int' },
     entertainment_pauses: { category_id: 'uuid', pause_start: 'date', pause_end: 'date' },
     // frequency (Fase 7.4b, migración local 6 / Supabase 20261121000100): frecuencia de lectura del período; NULL en video
     // y en los períodos de lectura de antes (= la de la categoría).
-    entertainment_quotas_history: { category_id: 'uuid', quotas: 'json_object', start_date: 'date', end_date: 'date', frequency: 'int' },
+    // block_size (Fase 7.7a2): K del período; NULL = la de la categoría (se congela al cerrarse).
+    entertainment_quotas_history: { category_id: 'uuid', quotas: 'json_object', start_date: 'date', end_date: 'date', frequency: 'int', block_size: 'int' },
     // Fase 7.5: backlog va ANTES que series (series.backlog_id → backlog) para que el push suba el
     // título antes que la serie y el pull lo baje antes. subtype (migración local 7 / Supabase
     // 20261122000100): subtipo de lectura 'book' | 'comic' | 'manga'; NULL fuera de lectura.
@@ -32,10 +35,11 @@ export const COLUMNS: Record<string, Record<string, Kind>> = {
     // franchise queda como columna heredada: la pantalla ya no la muestra ni la escribe.
     backlog: { type: 'text', title: 'text', status: 'text', year: 'int', format: 'text', start_year: 'int', end_year: 'int', franchise: 'text', subtype: 'text', tags: 'tags' },
     // backlog_id (Fase 7.5): título de Pendiente vinculado; NULL = serie sin vínculo.
+    // read_whole (Fase 7.7a2): obra «completa» (1 = se lee seguida, sin alternar); 0 en video.
     series: {
         category_id: 'uuid', name: 'text', description: 'text', status: 'text', current_season: 'int', current_episode: 'int',
         initial_season: 'int', initial_episode: 'int', total_seasons: 'int', sort_order: 'int', cycle_offset: 'int',
-        interleave_offset: 'int', last_watched_at: 'epoch_ms_or_zero', backlog_id: 'uuid',
+        interleave_offset: 'int', last_watched_at: 'epoch_ms_or_zero', backlog_id: 'uuid', read_whole: 'flag',
     },
     // has_episode_zero (Fase 7.6a, migración local 9 / Supabase 20261128000100): la temporada tiene
     // capítulo 0 (episode_count no lo incluye). La temporada 0 es una fila con season_number = 0.

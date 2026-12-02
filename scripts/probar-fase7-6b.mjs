@@ -119,7 +119,8 @@ function hojas(eleccion = []) {
     };
 }
 const titulos = (H) => H.registro.map((r) => r.titulo);
-const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...motorVinculo, link: null, newType: null, newStartYear: '', ...deps });
+// 7.7a2 (ajuste de arnés declarado): readWhole / setReadWhole y la categoría de las colocaciones (null → K = 1).
+const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...motorVinculo, link: null, newType: null, newStartYear: '', readWhole: false, setReadWhole: () => {}, category: null, currentCategory: null, ...deps });
 
 // La fachada con un registro de las llamadas (método, en orden).
 function espiar(db) {
@@ -702,11 +703,15 @@ seccion('9. Comprobaciones estáticas (con controles negativos)');
     check('ningún avisar() dentro del Modal de la grilla ni en updateToChapter; el aviso de H17 sale de continueSeries; control negativo detectado',
         sinAvisar(src.video) && sinAvisar(src.reading) && !sinAvisar(src.video.replace("informar('Límite Alcanzado', `Máximo ${check.limit} series activas.`); return; }\n        }\n        // Hacia adelante", "avisar({ titulo: 'x' }); return; }\n        }\n        // Hacia adelante")));
     // Sin esquema nuevo: user_version 9, 8 migraciones, sin cambios en supabase/, src/data/db, src/sync ni migrations.js.
+    // 7.7a2 (cambio declarado): la 7.7a2 sí cambia el esquema, así que se mira el commit final de la 7.6b
+    // (4331f6f) frente a REF_ANTERIOR, con su LATEST_VERSION y su número de migraciones.
+    const FIN_76B = '4331f6f';
     const esquemaOk = (uv, n, difSinCambios) => uv === 9 && n === 8 && difSinCambios;
-    const n = readdirSync('supabase/migrations').filter((x) => x.endsWith('.sql')).length;
-    const dif = spawnSync('git', ['diff', '--quiet', REF_ANTERIOR, '--', 'supabase', 'src/data/db', 'src/sync', 'src/services/migrations.js'], { encoding: 'utf8' }).status === 0;
-    check(`sin cambio de esquema: LATEST_VERSION ${LATEST_VERSION}, ${n} migraciones de Supabase y nada cambiado en supabase/, src/data/db, src/sync ni migrations.js desde ${REF_ANTERIOR}; control negativo detectado`,
-        esquemaOk(LATEST_VERSION, n, dif) && !esquemaOk(10, n, dif) && !esquemaOk(LATEST_VERSION, 9, dif));
+    const n = (spawnSync('git', ['ls-tree', '--name-only', FIN_76B, 'supabase/migrations/'], { encoding: 'utf8' }).stdout || '').split('\n').filter((x) => x.endsWith('.sql')).length;
+    const uv76b = Math.max(...[...(spawnSync('git', ['show', `${FIN_76B}:src/services/migrations.js`], { encoding: 'utf8' }).stdout || '').matchAll(/^\s*version:\s*(\d+),/gm)].map((m) => Number(m[1])));
+    const dif = spawnSync('git', ['diff', '--quiet', REF_ANTERIOR, FIN_76B, '--', 'supabase', 'src/data/db', 'src/sync', 'src/services/migrations.js'], { encoding: 'utf8' }).status === 0;
+    check(`sin cambio de esquema en la 7.6b: LATEST_VERSION ${uv76b} y ${n} migraciones de Supabase en ${FIN_76B}, y nada cambiado en supabase/, src/data/db, src/sync ni migrations.js entre ${REF_ANTERIOR} y ${FIN_76B}; control negativo detectado`,
+        esquemaOk(uv76b, n, dif) && !esquemaOk(10, n, dif) && !esquemaOk(uv76b, 9, dif));
     // Los textos nuevos en las dos pantallas.
     const textos = {
         video: ['Reanudar', 'Continúa donde quedó o vuelve a verla desde el inicio que elijas.', 'Volver a ver', 'No hay capítulos nuevos', 'Agrega capítulos o una temporada y vuelve a tocar «Continuar».', 'Editar serie', 'No se pudo reanudar'],
@@ -1041,8 +1046,12 @@ seccion('12. Corrección 2 (visual): la grilla (O18) y la tarjeta de lectura (O1
 
     // 4. La tarjeta de lectura tiene la misma cabecera que la de video (título, fila del badge y botones).
     const cabeceraTarjeta = (code) => { const [n] = elementos(code, conEstilo(code, 'cardHeader')); return n ? normal(texto(code, n)) : ''; };
-    check(`la cabecera de la tarjeta de lectura es igual a la de video (mismo JSX sin comentarios); control negativo (la de ${REF_O17}) detectado`,
-        cabeceraTarjeta(src.video).length > 0 && cabeceraTarjeta(src.reading) === cabeceraTarjeta(src.video) && cabeceraTarjeta(ref.reading) !== cabeceraTarjeta(src.video)
+    // 7.7a2 (cambio declarado, N5): la de lectura suma el chip «Completa» al lado del estado; se quita
+    // ese bloque (una sola vez) y el resto tiene que seguir igual a la de video.
+    const CHIP = /\{Number\(item\.read_whole\) === 1 && \(\s*<View[\s\S]*?>Completa<\/Text>\s*<\/View>\s*\)\}/;
+    const sinChip = (code) => code.replace(CHIP, '');
+    check(`la cabecera de la tarjeta de lectura es igual a la de video (mismo JSX sin comentarios; en lectura, salvo el chip «Completa» de la 7.7a2); control negativo (la de ${REF_O17}) detectado`,
+        cabeceraTarjeta(src.video).length > 0 && (src.reading.match(new RegExp(CHIP.source, 'g')) || []).length === 1 && cabeceraTarjeta(sinChip(src.reading)) === cabeceraTarjeta(src.video) && cabeceraTarjeta(ref.reading) !== cabeceraTarjeta(src.video)
         && cabeceraTarjeta(ref.video) === cabeceraTarjeta(src.video));
 
     // 5. En la tarjeta de lectura: arriba a la derecha solo ✏️ y 🗑️; ⏸ ↑ ↓ y «Reanudar» en la fila del badge; el título sin numberOfLines.

@@ -105,7 +105,8 @@ function hojas(eleccion = null) {
         },
     };
 }
-const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...motorVinculo, link: null, newType: null, newStartYear: '', ...deps });
+// 7.7a2 (ajuste de arnés declarado): readWhole / setReadWhole y la categoría de las colocaciones (null → K = 1).
+const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...motorVinculo, link: null, newType: null, newStartYear: '', readWhole: false, setReadWhole: () => {}, category: null, currentCategory: null, ...deps });
 
 // Entorno: un dispositivo con la app nueva y la cuenta vinculada a `uid`, con ayudas sobre la fachada.
 async function entorno(uid = UID) {
@@ -480,7 +481,9 @@ seccion(`8. Migración 9 sobre una BD v8 de la app 1.4.7 (${REF_VIEJA})`);
     const outboxV8 = (() => { const d = new DatabaseSync(v8b, { readOnly: true }); try { return d.prepare('SELECT COUNT(*) n FROM outbox').get().n; } finally { d.close(); } })();
     tabla('migración 9', [{
         caso: 'v8 con datos → v9',
-        esperado: { uv8: 8, falla: { abre: false, uv: 8, col: false, notnull: null, def: null }, migra: { uv: 9, col: true, notnull: 1, def: '0' }, copia: ['pre-migracion-v9'], conteosIguales: true, marcas: [0, 0], outboxSinCambios: true, latest: 9 },
+        // 7.7a2 (cambio declarado): al abrir también corre la migración 10 (copia pre-migracion-v10 y
+        // LATEST_VERSION 10); lo de la migración 9 no cambia.
+        esperado: { uv8: 8, falla: { abre: false, uv: 8, col: false, notnull: null, def: null }, migra: { uv: 10, col: true, notnull: 1, def: '0' }, copia: ['pre-migracion-v9', 'pre-migracion-v10'], conteosIguales: true, marcas: [0, 0], outboxSinCambios: true, latest: 10 },
         obtenido: { uv8, falla: { abre: abrio, ...estado(falla) }, migra: estado(migra), copia: copias, conteosIguales: !!p9 && Object.keys(p9.before).every((k) => p9.before[k] === p9.after[k]), marcas, outboxSinCambios: outboxN === outboxV8, latest: LATEST_VERSION },
     }]);
     await dev.svc.db.closeAsync();
@@ -499,7 +502,8 @@ seccion(`8. Migración 9 sobre una BD v8 de la app 1.4.7 (${REF_VIEJA})`);
         const meta = JSON.parse(readFileSync(bk.json.path, 'utf8')).meta;
         return { ok: res.status === 0 && /Respaldo válido/.test(res.stdout), uv: meta.userVersion };
     };
-    tabla('validar-respaldo', [{ caso: 'respaldos v8 y v9', esperado: [{ ok: true, uv: 8 }, { ok: true, uv: 9 }], obtenido: [await validar(v8b, 'v8'), await validar(migra2, 'v9')] }]);
+    // 7.7a2 (cambio declarado): la copia migrada queda en la versión vigente (10).
+    tabla('validar-respaldo', [{ caso: 'respaldos v8 y v8 migrada a la vigente', esperado: [{ ok: true, uv: 8 }, { ok: true, uv: 10 }], obtenido: [await validar(v8b, 'v8'), await validar(migra2, 'v9')] }]);
 }
 
 // =============================================================================================
@@ -517,8 +521,9 @@ seccion('9. Supabase: migración 8, privilegios, CHECK, verificar-fase7-6a, veri
     const S = await servidor({ conNueva: false });
     const todasM = readdirSync('supabase/migrations').filter((x) => x.endsWith('.sql')).sort();
     const sqlMig = readFileSync(`supabase/migrations/${MIGRACION_NUEVA}`, 'utf8').replace(/--.*$/gm, '');
-    check('la migración nueva es la última (8.ª); solo agrega (sin drop, delete, truncate, alter column, rename ni filas); begin/commit; revoke + grant S/I/U a authenticated',
-        todasM.at(-1) === MIGRACION_NUEVA && todasM.length === 8 && S.files.length === 7
+    // 7.7a2 (cambio declarado): ya no es la última; sigue siendo la 8.ª (detrás va la 9.ª, de la 7.7a2).
+    check('la migración de la 7.6a es la 8.ª; solo agrega (sin drop, delete, truncate, alter column, rename ni filas); begin/commit; revoke + grant S/I/U a authenticated',
+        todasM[7] === MIGRACION_NUEVA && todasM.length >= 8 && S.files.length === todasM.length - 1
         && !/\b(drop|delete|truncate|alter\s+column|rename)\b/i.test(sqlMig) && !/\binsert\s+into\b/i.test(sqlMig) && !/\bupdate\s+public\./i.test(sqlMig)
         && /\bbegin\b/i.test(sqlMig) && /\bcommit\b/i.test(sqlMig)
         && /revoke all on table public\.seasons from anon, authenticated, public;/i.test(sqlMig) && /grant select, insert, update on table public\.seasons to authenticated;/i.test(sqlMig) && (sqlMig.match(/\bgrant\b/gi) || []).length === 1);

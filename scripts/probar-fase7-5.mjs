@@ -84,13 +84,15 @@ const tabla = (titulo, filas) => {
         malas.map((f) => `${f.caso}: esperado ${JSON.stringify(f.esperado)} obtenido ${JSON.stringify(f.obtenido)}`).join(' | '));
 };
 const seccion = (t) => console.log(`\n== ${t} ==`);
-const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...link, link: null, newType: null, newStartYear: '', ...deps });
+// 7.7a2 (ajuste de arnés declarado): readWhole / setReadWhole y la categoría de las colocaciones (null → K = 1).
+const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...link, link: null, newType: null, newStartYear: '', readWhole: false, setReadWhole: () => {}, category: null, currentCategory: null, ...deps });
 // Construye una función de la pantalla con sus dependencias; las que son otras funciones de la
 // MISMA pantalla (p. ej. resetForm → clearLinkChoice) se extraen y construyen igual.
 const construir = (archivo, nombre, deps, pila = []) => {
     const ext = extraer(archivo, nombre);
     const d = { ...deps };
-    const base = { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...link };
+    // 7.7a2: el estado nuevo (readWhole / setReadWhole) lo pone instanciar; no se busca en la pantalla.
+    const base = { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...link, readWhole: false, setReadWhole: () => {} };
     for (const l of ext.libres) {
         if (Object.hasOwn(d, l) || Object.hasOwn(base, l) || pila.includes(l)) continue;
         d[l] = construir(archivo, l, deps, [...pila, nombre]);

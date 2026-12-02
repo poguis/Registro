@@ -7,6 +7,7 @@ import { migration6 } from '../data/db/migration6';
 import { migration7 } from '../data/db/migration7';
 import { migration8 } from '../data/db/migration8';
 import { migration9 } from '../data/db/migration9';
+import { migration10 } from '../data/db/migration10';
 
 // Migraciones de esquema versionadas con PRAGMA user_version.
 // Reglas: cada migración corre en una transacción exclusiva y sube user_version
@@ -278,6 +279,12 @@ export const MIGRATIONS = [
         description: 'Fase 7.6a: capítulo 0 por temporada (columna seasons.has_episode_zero, 0/1, DEFAULT 0); solo aditiva, no modifica datos',
         requiresBackup: true,
         up: migration9,
+    },
+    {
+        version: 10,
+        description: 'Fase 7.7a2: bloque K y obra «completa» (entertainment_categories.block_size, entertainment_quotas_history.block_size y series.read_whole 0/1 DEFAULT 0); solo aditiva, no modifica datos',
+        requiresBackup: true,
+        up: migration10,
     },
 ];
 

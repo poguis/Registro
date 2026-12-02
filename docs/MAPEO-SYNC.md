@@ -1,6 +1,6 @@
 # Mapeo de sincronización SQLite ↔ Postgres
 
-Referencia para el mapeador de la Fase 4. Esquema local: `src/data/db/migration2.ts` (tablas de dominio) + `migration3.ts` (`users`) + `migration4.ts` (estado de sync) + `migration5.ts` (elimina las `legacy_*`, sin tocar estas tablas) + `migration6.ts` (Fase 7.4b: `entertainment_quotas_history.frequency`) + `migration7.ts` (Fase 7.5: `series.backlog_id`, `backlog.subtype`) + `migration8.ts` (Fase 7.5b1: tabla `backlog_tags`, `backlog.tags`) + `migration9.ts` (Fase 7.6a: `seasons.has_episode_zero`); `user_version` actual 9. Esquema del servidor: `supabase/migrations/` (Fase 2; desde la 7.6a, 8 archivos: `20261121000100_frecuencia_cuotas.sql` de la 7.4b, `20261122000100_vinculo_pendiente.sql` de la 7.5, `20261124000100_etiquetas.sql` de la 7.5b1 y `20261128000100_capitulo_cero.sql` de la 7.6a).
+Referencia para el mapeador de la Fase 4. Esquema local: `src/data/db/migration2.ts` (tablas de dominio) + `migration3.ts` (`users`) + `migration4.ts` (estado de sync) + `migration5.ts` (elimina las `legacy_*`, sin tocar estas tablas) + `migration6.ts` (Fase 7.4b: `entertainment_quotas_history.frequency`) + `migration7.ts` (Fase 7.5: `series.backlog_id`, `backlog.subtype`) + `migration8.ts` (Fase 7.5b1: tabla `backlog_tags`, `backlog.tags`) + `migration9.ts` (Fase 7.6a: `seasons.has_episode_zero`) + `migration10.ts` (Fase 7.7a2: `entertainment_categories.block_size`, `entertainment_quotas_history.block_size`, `series.read_whole`); `user_version` actual 10. Esquema del servidor: `supabase/migrations/` (Fase 2; desde la 7.7a2, 9 archivos: `20261121000100_frecuencia_cuotas.sql` de la 7.4b, `20261122000100_vinculo_pendiente.sql` de la 7.5, `20261124000100_etiquetas.sql` de la 7.5b1, `20261128000100_capitulo_cero.sql` de la 7.6a y `20261201000100_bloque_k.sql` de la 7.7a2, aplicado en Registro Dev; en Poguis, el día del APK de producción).
 
 Las reglas están implementadas en **`src/sync/mapping.ts`** (único lugar: lo usan el motor de sync, los repositorios para redondear dinero y los scripts de prueba). El motor está en `src/sync/` (ver "Motor de sincronización" al final). `scripts/probar-fase2.mjs` y `scripts/probar-fase4.mjs` lo ejercitan contra un Postgres local (PGlite).
 
@@ -84,6 +84,7 @@ Es padre: `unique(id, user_id)`.
 | frequency | INTEGER DEFAULT 0 | integer default 0 | n > 0: n por día; n < 0: 1 cada \|n\| días |
 | series_count | INTEGER DEFAULT 0 | integer default 0 | **límite** de series activas, no un conteo (`comment on column`) |
 | description | TEXT | text | |
+| block_size | INTEGER, NULL (migración local 10) | integer, NULL, CHECK NULL o 1–99 (`20261201000100_bloque_k.sql`) | Fase 7.7a2, tipo `int` del mapeo (como `frequency` y `series_count`): K de lectura («capítulos seguidos de cada obra»), la del formulario, que rige desde mañana. NULL = 1 (categorías de antes); en video, siempre NULL |
 
 Es padre: `unique(id, user_id)`.
 
@@ -102,6 +103,7 @@ Es padre: `unique(id, user_id)`.
 | start_date | TEXT NOT NULL | date not null | |
 | end_date | TEXT | date | NULL = cuota vigente |
 | frequency | INTEGER (migración local 6) | integer, NULL (`20261121000100_frecuencia_cuotas.sql`) | Fase 7.4b. Lectura: frecuencia del período (n > 0: n por día; n < 0: 1 cada |n| días). Video: NULL. NULL en un período de lectura de antes de la 7.4b = la frecuencia de la categoría; el repositorio la congela al cerrar el período. Sin CHECK |
+| block_size | INTEGER, NULL (migración local 10) | integer, NULL, CHECK NULL o 1–99 (`20261201000100_bloque_k.sql`) | Fase 7.7a2, tipo `int`: K del período (un cambio de K rige desde mañana). NULL = la K de la categoría; el repositorio la congela al cerrar el período (como `frequency`). Video: NULL |
 
 ### series
 | Columna | SQLite | Postgres | Notas |
@@ -114,6 +116,7 @@ Es padre: `unique(id, user_id)`.
 | cycle_offset | INTEGER DEFAULT 0 | integer default 0 | valor absoluto |
 | last_watched_at | INTEGER epoch ms, 0 = nunca | timestamptz NULL | 0 ↔ NULL |
 | backlog_id | TEXT, NULL (migración local 7; **sin FK local**) | uuid, NULL (`20261122000100_vinculo_pendiente.sql`) | Fase 7.5: título de Pendiente vinculado (la serie es la hija); NULL = sin vínculo. FK compuesta `series_backlog_fkey` (backlog_id, user_id) → backlog (id, user_id), diferida, sin on delete; índice `series_backlog_idx`. Sin FK local: lo valida el repositorio (DECISIONES.md, Datos locales) |
+| read_whole | INTEGER NOT NULL DEFAULT 0 (migración local 10) | integer not null default 0, CHECK `in (0, 1)` (`20261201000100_bloque_k.sql`) | Fase 7.7a2, tipo `flag`: 1 = la obra de lectura se lee «completa» (seguida, sin alternar). 0 en video. NULL o ausente → 0 en el push; en el pull, 1 / `true` → 1 y lo demás → 0 |
 
 Es padre: `unique(id, user_id)`.
 
@@ -198,6 +201,10 @@ Una columna sincronizada nueva se agrega primero en Supabase y después en la ap
   - **a)** La 1.4.7 contra el servidor con la columna: su pull la ignora; su push no la manda, así que el servidor pone DEFAULT 0 al insertar y la **conserva** al actualizar (una temporada con C0 editada en la 1.4.7 sigue con C0).
   - **b)** La 1.4.8 contra un servidor sin la columna: toda fila de `seasons` se bloquea (el push siempre manda la columna); lo demás sube. El pull nunca pisa la marca local (una fila remota sin la columna no la trae). Tras el SQL, "Reintentar" sube lo bloqueado y converge.
   - `comparar-sync`: el tipo `flag` normaliza la columna ausente de una BD v8 a 0, así que una v8 y la misma migrada a v9 son idénticas.
+- **Fase 7.7a2 (`entertainment_categories.block_size`, `entertainment_quotas_history.block_size`, `series.read_whole`):** probado en `scripts/probar-fase7-7a2.mjs` con la app 1.4.13 (`a3cc3bb`):
+  - **a)** La 1.4.13 contra el servidor con las columnas: su pull las ignora y su push no las manda, así que el servidor **conserva** `block_size` y `read_whole` en las filas que edita (renombrar la categoría o la obra no las pisa). Un período que la 1.4.13 cree al cambiar el ritmo queda con `block_size` NULL (= la K de la categoría).
+  - **b)** La 1.4.14 contra un servidor sin las columnas: las filas de `entertainment_categories`, `entertainment_quotas_history` y `series` quedan bloqueadas (o esperando al padre bloqueado), también en video (el push siempre manda las columnas). El pull nunca pisa `read_whole` ni `block_size` locales. Tras el SQL, "Reintentar" sube todo y converge.
+  - `comparar-sync`: una BD v9 (sin las columnas) y la misma migrada a v10 son idénticas (`int` NULL y `flag` 0).
 - **Fase 7.5b1 (tabla `backlog_tags` y `backlog.tags`):** una TABLA nueva, probado en `scripts/probar-fase7-5b1.mjs` con la app 1.4.1 (`1f1eec8`):
   - **a)** La 1.4.1 contra el servidor con la migración: no conoce `backlog_tags` (no está en su `TABLES`), su pull de `backlog` ignora `tags` y su push la conserva.
   - **b)** La 1.4.2 contra un servidor sin la migración: las filas de `backlog` (columna `tags`: 42703 / PGRST204) y de `backlog_tags` (tabla inexistente: 42P01 / PGRST205) quedan bloqueadas; las demás tablas suben y bajan, pero el pull de `backlog_tags` (la última de `TABLES`) falla y el ciclo termina `offline` con `last_error` (el indicador dice "Sin conexión" aunque haya red, con los errores aparte). No se pierde nada (el pull nunca pone NULL sobre `tags`); tras el SQL, el siguiente ciclo baja la tabla solo y "Reintentar" sube lo bloqueado. `verificar-fase5.sql`, `verificar-fase2.sql` y `auditar-fase6.sql` nombran `backlog_tags`: corren DESPUÉS del SQL.

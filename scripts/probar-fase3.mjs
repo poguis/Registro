@@ -93,6 +93,9 @@ function snapshot(path, { withoutUserId = false } = {}) {
         if (t === 'backlog') rows = rows.map(({ tags, ...r }) => (tags == null ? r : { ...r, tags }));
         // Fase 7.6a: igual con seasons.has_episode_zero (migración 9), 0 (su DEFAULT) al migrar.
         if (t === 'seasons') rows = rows.map(({ has_episode_zero, ...r }) => (!has_episode_zero ? r : { ...r, has_episode_zero }));
+        // Fase 7.7a2: igual con las columnas de la migración 10 (block_size NULL y series.read_whole 0, su DEFAULT).
+        if (t === 'entertainment_categories' || t === 'entertainment_quotas_history') rows = rows.map(({ block_size, ...r }) => (block_size == null ? r : { ...r, block_size }));
+        if (t === 'series') rows = rows.map(({ read_whole, ...r }) => (!read_whole ? r : { ...r, read_whole }));
         s.counts[t] = rows.length;
         s.hashes[t] = hashRows(rows);
     }
@@ -405,7 +408,7 @@ section('Variantes y URL de retorno');
     check('producción: com.poguis.Registro, "Registro", poguis-registro', prod.android.package === 'com.poguis.Registro' && prod.name === 'Registro' && prod.scheme === 'poguis-registro');
     check('desarrollo: com.poguis.Registro.dev, "Registro Dev", poguis-registro-dev', dev.android.package === 'com.poguis.Registro.dev' && dev.name === 'Registro Dev' && dev.scheme === 'poguis-registro-dev');
     // Misma versión en las dos variantes (la vigente de app.json; 1.4.9 / 23 desde la 7.6b).
-    check('versión 1.4.13 / versionCode 27 en ambas', [prod, dev].every((c) => c.version === '1.4.13' && c.android.versionCode === 27));
+    check('versión 1.4.14 / versionCode 28 en ambas', [prod, dev].every((c) => c.version === '1.4.14' && c.android.versionCode === 28));
     check('plugin de firma: eas en producción, debug solo en dev', JSON.stringify(prod.plugins.at(-1)) === JSON.stringify(['./plugins/withReleaseSigning', { mode: 'eas' }])
         && JSON.stringify(dev.plugins.at(-1)) === JSON.stringify(['./plugins/withReleaseSigning', { mode: 'debug' }]));
     check('expo-secure-store excluido del Auto Backup (configureAndroidBackup: true)', prod.plugins.some((p) => Array.isArray(p) && p[0] === 'expo-secure-store' && p[1].configureAndroidBackup === true));

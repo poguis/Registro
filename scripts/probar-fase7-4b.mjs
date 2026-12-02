@@ -66,7 +66,8 @@ const tabla = (titulo, filas) => {
         malas.map((f) => `${f.caso}: esperado ${JSON.stringify(f.esperado)} obtenido ${JSON.stringify(f.obtenido)}`).join(' | '));
 };
 const seccion = (t) => console.log(`\n== ${t} ==`);
-const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCategoria, ...deps });
+// 7.7a2 (ajuste de arnés declarado): blockSize / setBlockSize, el estado nuevo del formulario de categoría.
+const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCategoria, blockSize: '1', setBlockSize: () => {}, ...deps });
 const CATEGORIAS = 'src/screens/SeriesAnimeScreen.js';
 const MIGRACION_NUEVA = '20261121000100_frecuencia_cuotas.sql';
 const REF_VIEJA = '47f358c';

@@ -19,13 +19,22 @@ const parseJson = (value: any, fallback: any) => {
     }
 };
 
+// blockSize (Fase 7.7a2, D7): K de lectura, entero de 1 a 99; solo la manda el formulario de lectura.
 type CategoryInput = {
     name: string; type: string; startDate: string | null; daysOfWeek: any;
-    frequency: number; seriesCount: number | null; description: string | null;
+    frequency: number; seriesCount: number | null; description: string | null; blockSize?: number | null;
+};
+
+// K a guardar al crear: en lectura la del formulario (por defecto 1); en video, NULL (D7).
+const newBlockSize = (data: CategoryInput): number | null => {
+    if (data.type !== 'reading') return null;
+    const n = Number(data.blockSize);
+    return Number.isInteger(n) && n >= 1 && n <= 99 ? n : 1;
 };
 
 export async function addEntertainmentCategory(userId: string, data: CategoryInput): Promise<string> {
     const daysString = JSON.stringify(data.daysOfWeek);
+    const blockSize = newBlockSize(data);
     const categoryId = await insertRow('entertainment_categories', userId, {
         name: data.name,
         type: data.type,
@@ -34,13 +43,16 @@ export async function addEntertainmentCategory(userId: string, data: CategoryInp
         frequency: data.frequency,
         series_count: data.seriesCount,
         description: data.description,
+        ...(blockSize !== null ? { block_size: blockSize } : {}),
     });
-    // Registro inicial de cuotas (7.4b: en lectura, con su frecuencia explícita; en video, NULL)
+    // Registro inicial de cuotas (7.4b: en lectura, con su frecuencia explícita; en video, NULL;
+    // 7.7a2: en lectura también con su K explícita)
     await insertRow('entertainment_quotas_history', userId, {
         category_id: categoryId,
         quotas: daysString,
         start_date: data.startDate || getLocalDateString(),
         frequency: data.type === 'reading' ? data.frequency : null,
+        ...(blockSize !== null ? { block_size: blockSize } : {}),
     });
     return categoryId;
 }
@@ -86,7 +98,7 @@ export async function getEntertainmentCategories(userId: string): Promise<Row[]>
     );
     if (categories.length === 0) return [];
     const quotasByCategory = groupBy(await db().getAllAsync<Row>(
-        `SELECT category_id AS _group, quotas, start_date, end_date, frequency FROM entertainment_quotas_history
+        `SELECT category_id AS _group, quotas, start_date, end_date, frequency, block_size FROM entertainment_quotas_history
          WHERE category_id IN (${CATEGORY_IDS}) AND deleted_at IS NULL ORDER BY category_id, start_date ASC, rowid ASC`,
         [userId]
     ), '_group');
@@ -158,7 +170,7 @@ export async function getQuotaHistory(categoryId: string): Promise<Row[]> {
 
 // Períodos vivos del historial de ritmo de una categoría, por fecha de inicio.
 const livePeriods = (categoryId: string) => db().getAllAsync<Row>(
-    `SELECT id, quotas, start_date, end_date, frequency FROM entertainment_quotas_history
+    `SELECT id, quotas, start_date, end_date, frequency, block_size FROM entertainment_quotas_history
      WHERE category_id = ? AND deleted_at IS NULL ORDER BY start_date ASC, rowid ASC`,
     [categoryId]
 );
@@ -194,10 +206,14 @@ export async function updateEntertainmentCategory(id: string, data: CategoryInpu
         await applyRhythmActions(id, current.user_id, planRhythmChange({
             periods: await livePeriods(id),
             category: { ...current, type: data.type },
-            next: { quotas: data.daysOfWeek, frequency: data.frequency },
+            next: { quotas: data.daysOfWeek, frequency: data.frequency, blockSize: data.type === 'reading' ? data.blockSize : undefined },
             today,
         }));
     }
+    // 7.7a2 (D8): la categoría guarda la K desde mañana (la del formulario), solo en lectura y solo si
+    // viene; el historial decide la de cada día.
+    const kValues: Row = {};
+    if (data.type === 'reading' && data.blockSize !== undefined && data.blockSize !== null) kValues.block_size = data.blockSize;
     await updateRow('entertainment_categories', id, {
         name: data.name,
         type: data.type,
@@ -206,6 +222,7 @@ export async function updateEntertainmentCategory(id: string, data: CategoryInpu
         frequency: data.frequency,
         series_count: data.seriesCount,
         description: data.description,
+        ...kValues,
     });
 }
 

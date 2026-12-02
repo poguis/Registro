@@ -268,6 +268,8 @@ export async function addSeriesWithSeasons(seriesData: Row, seasonsData: SeasonI
         interleave_offset: seriesData.interleave_offset || 0,
         last_watched_at: 0,
         backlog_id: backlogId,
+        // 7.7a2 (D9): obra «completa», solo cuando la manda el formulario de lectura (DEFAULT 0).
+        ...(seriesData.read_whole !== undefined ? { read_whole: seriesData.read_whole ? 1 : 0 } : {}),
     });
     await upsertSeasons(userId, seriesId, seasonsData);
     return seriesId;
@@ -288,6 +290,9 @@ export async function updateSeriesWithSeasons(seriesId: string, seriesData: Row,
     // Fase 7.6a (H4): el inicio de la vuelta solo llega cuando la serie no tiene vistos.
     if (seriesData.initial_season !== undefined) values.initial_season = seriesData.initial_season;
     if (seriesData.initial_episode !== undefined) values.initial_episode = seriesData.initial_episode;
+    // Fase 7.7a2: «completa» (D9) y, al cambiarla con leídos, el ajuste de N1 (buildSeriesSave).
+    if (seriesData.read_whole !== undefined) values.read_whole = seriesData.read_whole ? 1 : 0;
+    if (seriesData.interleave_offset !== undefined) values.interleave_offset = seriesData.interleave_offset;
     await updateSeriesRow(seriesId, values);
     if (current.backlog_id && seriesData.name !== current.name) await setLinkedBacklogTitle(current.backlog_id, seriesData.name);
     await upsertSeasons(current.user_id, seriesId, seasonsData);
@@ -438,7 +443,7 @@ export async function getFullWatchlist(userId: string, categoryId: string | null
         SELECT
             series.id AS s_id, series.name AS s_name, series.status,
             series.current_season, series.current_episode, series.initial_season, series.initial_episode,
-            series.total_seasons, series.sort_order, series.cycle_offset, series.interleave_offset, series.last_watched_at,
+            series.total_seasons, series.sort_order, series.cycle_offset, series.interleave_offset, series.last_watched_at, series.read_whole,
             ${WATCHED_COUNT_SERIES} AS watched_count,
             entertainment_categories.id AS c_id, entertainment_categories.start_date,
             entertainment_categories.frequency, entertainment_categories.days_of_week, entertainment_categories.type

@@ -1,4 +1,4 @@
-import { currentRound, isBefore, nextEpisode, pointerOf, watchedCount, type EpisodeRef } from './queue';
+import { blockStartOffset, currentRound, isBefore, nextEpisode, pointerOf, type Bloque, type EpisodeRef } from './queue';
 import { defaultStart, isValidEpisode, startOf } from './start';
 
 // Reanudar una serie u obra En espera o Terminado (Fase 7.6b, O3; decisiones H5–H10 y H16–H19 en
@@ -57,11 +57,13 @@ export function decideRewatch(series: Row, start: EpisodeRef | null): RewatchDec
 // capítulos marcados): su próximo pendiente sale en la vuelta en curso (r0 de las OTRAS series en la
 // cola) y, con sort_order = MAX + 1, al final de esa vuelta. Sin otras series en la cola, el offset
 // no cambia (P1).
-export function resumePlacement(series: Row, list: Row[], marked = 0): { interleaveOffset: number } {
+// 7.7a2 (D10): en lectura (`bloque`), con un BLOQUE COMPLETO: el primer pendiente queda al inicio de
+// un bloque de la vuelta r0 (blockStartOffset). Sin `bloque`, lo de siempre (r0 − vistos).
+export function resumePlacement(series: Row, list: Row[], marked = 0, bloque?: Bloque | null): { interleaveOffset: number } {
     const others = (list || []).filter((s) => idOf(s) !== idOf(series));
-    const r0 = currentRound(others);
+    const r0 = currentRound(others, bloque);
     if (r0 === null) return { interleaveOffset: series.interleave_offset || 0 };
-    return { interleaveOffset: r0 - (watchedCount(series) + marked) };
+    return { interleaveOffset: blockStartOffset(series, r0, bloque, marked) };
 }
 
 // ✕ del Registro (P4): solo se desmarca un capítulo de la vuelta actual, entre el inicio y el
