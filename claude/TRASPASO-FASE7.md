@@ -1,13 +1,13 @@
 # Traspaso a la Fase 7
 
-Estado al cerrar la Fase 6 (2026-11-11, commit `f97227f`), actualizado al cerrar la 7.1 (2026-11-16), la 7.2 (2026-11-17), la 7.3 (2026-11-18), la 7.4a (2026-11-20), la 7.4b (2026-11-21), la dirección visual (2026-11-22), la 7.5 (2026-11-23), la 7.5b1 (2026-11-25), la 7.5b2a (2026-11-28), la 7.5b2b (2026-11-28, con la que se cierra la 7.5b2), la 7.5c (2026-11-28), la 7.6a (2026-11-29), la 7.6b (2026-11-29), la 7.6c (2026-11-29), con la que se cierra la 7.6, y la 7.7a1 (2026-12-01, cerrada solo en Registro Dev por la regla nueva de producción, §2). Las fases 0–6 están cerradas; el detalle de cada una está en DECISIONES.md (Fases) y CLAUDE.md. El traspaso anterior (`claude/TRASPASO-FASE6.md`) queda como histórico.
+Estado al cerrar la Fase 6 (2026-11-11, commit `f97227f`), actualizado al cerrar la 7.1 (2026-11-16), la 7.2 (2026-11-17), la 7.3 (2026-11-18), la 7.4a (2026-11-20), la 7.4b (2026-11-21), la dirección visual (2026-11-22), la 7.5 (2026-11-23), la 7.5b1 (2026-11-25), la 7.5b2a (2026-11-28), la 7.5b2b (2026-11-28, con la que se cierra la 7.5b2), la 7.5c (2026-11-28), la 7.6a (2026-11-29), la 7.6b (2026-11-29), la 7.6c (2026-11-29), con la que se cierra la 7.6, la 7.7a1 (2026-12-01, cerrada solo en Registro Dev por la regla nueva de producción, §2) y la 7.7a2 (2026-12-03, también solo en Registro Dev; con ella queda cerrada la Lectura, 7.7a). Las fases 0–6 están cerradas; el detalle de cada una está en DECISIONES.md (Fases) y CLAUDE.md. El traspaso anterior (`claude/TRASPASO-FASE6.md`) queda como histórico.
 
 ## 1. Estado actual
 
 ### Celular del usuario
 - **Registro (producción)** `com.poguis.Registro`: **1.4.12 / versionCode 26, sin cambios en la 7.7a1** (regla del 2026-12-01: producción solo cuando el usuario lo pida, §2) (7.6c, instalada el 2026-11-29 a las 19:18:28; antes 1.4.11 / vc 25 desde las 17:33:09 del mismo día; la 1.4.9 y la 1.4.10 quedaron solo en Registro Dev), firma EAS `31:32:DE:…:3E:52`, instalada siempre encima (`install -r`), mismo `firstInstallTime` desde 2026-09-21 (07:49:29). Sync encendida contra **Poguis**. BD local `user_version` **9**: sin `legacy_*` ni columna `password`, con `entertainment_quotas_history.frequency` (7.4b), `series.backlog_id` y `backlog.subtype` (7.5), la tabla `backlog_tags` y `backlog.tags` (7.5b1; la tabla vacía y las etiquetas en NULL) y `seasons.has_episode_zero` (7.6a; su única fila, un tombstone, en 0).
 - `respaldos/` del celular: los 10 respaldos manuales más recientes y la copia pre-migración más reciente; 0 copias con la contraseña antigua (retención de la 6.7, con la regla G3 de la 7.5c para los sellos incompletos). El listado del respaldo "después" de la 7.6c (`registro_respaldo_20261129-191903`) tiene 22 archivos: la `pre-migracion-v9_20261129-110324`, 10 pares (de `20261128-161438` a `20261129-191613`) y el `.db` del propio respaldo. Cuadra con `planRetention`: su limpieza quitará el par `20261128-161438` (§18).
-- **Registro Dev** `com.poguis.Registro.dev`: **1.4.13 / versionCode 27** (7.7a1, `user_version` 9, instalada con `install -r` el 2026-11-30 a las 22:02:18, de vc 26 a 27; antes 1.4.12 / vc 26, instalada el 2026-11-29, hora no registrada; antes, el mismo día, 1.4.11 / vc 25, 1.4.10 / vc 24 a las 14:53:13 y 1.4.9 / vc 23 a las 13:22:13), firma `debug.keystore` `fac61745…`, contra **Registro Dev**, instalada encima con el mismo `firstInstallTime` (2026-11-02 13:00:52). El celular tiene Android 17 (SDK 37), con borde a borde obligatorio. Se instala al lado de la app real y tiene su propia BD.
+- **Registro Dev** `com.poguis.Registro.dev`: **1.4.14 / versionCode 28** (7.7a2, `user_version` **10**, instalada con `install -r` el 2026-12-01 a las 22:02:22, de vc 27 a 28; la migración local 10 se aplicó al abrir; antes 1.4.13 / vc 27, 7.7a1, instalada el 2026-11-30 a las 22:02:18, de vc 26 a 27; antes 1.4.12 / vc 26, instalada el 2026-11-29, hora no registrada; antes, el mismo día, 1.4.11 / vc 25, 1.4.10 / vc 24 a las 14:53:13 y 1.4.9 / vc 23 a las 13:22:13), firma `debug.keystore` `fac61745…`, contra **Registro Dev**, instalada encima con el mismo `firstInstallTime` (2026-11-02 13:00:52). El celular tiene Android 17 (SDK 37), con borde a borde obligatorio. Se instala al lado de la app real y tiene su propia BD.
 
 ### Poguis (producción)
 - **Conteos vigentes** (`verificar-fase5` en Poguis tras instalar la 1.4.12, 2026-11-29; igual a la 1.4.11 e idéntico tabla por tabla al respaldo "después"): **31 filas** en las 16 tablas sincronizadas, **12 vivas y 19 borradas**, un `user_id`, las 17 filas `ok`. Por tabla: `balance_history` 3/3/0, `finance_categories` 6/6/0, `entertainment_categories` 1/0/1, `entertainment_quotas_history` 1/0/1, `series` 1/0/1, `seasons` 1/0/1, `watch_history` 11/0/11, `backlog` 4/0/4, `work_people` 3/3/0, **`backlog_tags` 0/0/0** y las otras 6 en 0.
@@ -25,15 +25,15 @@ Estado al cerrar la Fase 6 (2026-11-11, commit `f97227f`), actualizado al cerrar
   - Site URL `localhost` (solo de respaldo).
 
 ### Registro Dev
-- Mismas **8** migraciones (la 6.ª aplicada antes del APK 1.4.0, la 7.ª antes del APK 1.4.2 y la 8.ª antes del APK 1.4.8, cada una con sus verificaciones: `verificar-fase7-5` 15/15, `verificar-fase7-5b1` 20/20, `verificar-fase7-6a` 10/10, `verificar-fase2` 22/22, `auditar-fase6` con todos los estrictos ok; informativo #31 tras la 8.ª: 25 MB) y proveedor Google.
-- **Datos de prueba de la 7.7a1** (2 categorías de lectura —la de nombre largo, «3 por día», y «Libros 7.7a1», de «1 cada 2» a «1 por día»— y 3 obras —manga con Capítulo 0, Saga y un libro— con sus títulos vinculados; en el respaldo de pruebas `registro_respaldo_20261201-203654`, §19): **se CONSERVAN para la 7.7a2.**
+- **9** migraciones (Poguis sigue con 8): la 6.ª aplicada antes del APK 1.4.0, la 7.ª antes del APK 1.4.2, la 8.ª antes del APK 1.4.8 y la **9.ª** (`20261201000100_bloque_k.sql`, 7.7a2) antes del APK 1.4.14, cada una con sus verificaciones: `verificar-fase7-5` 15/15, `verificar-fase7-5b1` 20/20, `verificar-fase7-6a` 10/10, `verificar-fase7-7a2` 11/11, `verificar-fase2` 22/22, `auditar-fase6` con todos los estrictos ok; informativo #31 tras la 9.ª: 26 MB. Proveedor Google.
+- **Datos de prueba de la 7.7a1 y la 7.7a2** (las categorías de lectura de nombre largo, «Libros 7.7a1» y «Bloques 7.7a2», sus obras y sus títulos de Pendiente; §19 y §20): **el usuario los borra desde la app al cerrar la 7.7a2** (primero las 3 categorías, después los títulos de Pendiente); quedan sus tombstones.
 - **Datos de prueba de la 7.6** (7.6a, 7.6b con sus correcciones y 7.6c: las series V1–V5, L1 y sus categorías «O17»; en el último respaldo de pruebas, `registro_respaldo_20261129-190356`, 6 series vivas, Mirando 5 y Terminado 1, §18): **el usuario los borra desde la app al cerrar la 7.6**; quedan sus tombstones. El registro está **abierto** para pruebas.
 - **Datos de prueba de la 7.5b1, la 7.5b2a y la 7.5b2b** (los títulos y las etiquetas de la 7.5b1, los títulos de E7 en Películas y las categorías, series y títulos de las pruebas A–G de la 7.5b2b): **los borra el usuario desde la app al cerrar la 7.5b2** (primero las categorías de prueba, con lo que sus series vinculadas se borran y los títulos vuelven a Pendiente sin vínculo por D5; después los títulos, sección por sección; al final las etiquetas). Quedan sus tombstones, como siempre; no hace falta respaldo ni verificación después.
 - **Respaldo de control de Registro Dev** `registro_respaldo_20261128-155925` (`.local-data/fase7-5b2b/dev/control/`): ver §14, B4. Se guardó primero por error en `prod/control/`; es de Dev (otro `user_id`, `_id_map` 0 y los datos de prueba).
 - **Datos anteriores:** al cerrar la 7.5 el usuario borró desde la app todos los datos de prueba (las categorías de la 7.4b —"Video 7.4b", "Lectura 7.4b"— y de la 7.5, sus series y todo Pendiente, incluido `[prueba F6.3]`). Sus tombstones quedan. Sigue el tombstone "Venta" en `finance_categories` (6.6). El usuario sintético de la 6.2 se borró (cascade verificado).
 
 ### Versiones y commits
-- `app.json`: `versionName` 1.4.13, `versionCode` 27 (7.7a1; en Registro Dev; producción sigue en 1.4.12 / 26). Para cada APK que se vaya a instalar, subir los dos (las versiones no pueden bajar).
+- `app.json`: `versionName` 1.4.14, `versionCode` 28 (7.7a2; en Registro Dev; producción sigue en 1.4.12 / 26). Para cada APK que se vaya a instalar, subir los dos (las versiones no pueden bajar).
 - Expo SDK 54 (`expo` 54.0.38), React Native 0.81.5, `expo-sqlite` 16.0.10 (SQLite 3.50.3, sin modo de solo lectura), auth-js 2.118.
 - Commits de la Fase 6:
   - `97fb9b6` / `ceed19b` (6.1)
@@ -60,7 +60,8 @@ Estado al cerrar la Fase 6 (2026-11-11, commit `f97227f`), actualizado al cerrar
   - `dcca95f` (7.6a, APK 1.4.8 / vc 22) y `236d079` (cierre de la 7.6a);
   - `a81e722` (7.6b, APK 1.4.9 / vc 23, solo Registro Dev), `bee5aea` (corrección O17, APK 1.4.10 / vc 24, solo Registro Dev), `4331f6f` (corrección 2 visual, APK 1.4.11 / vc 25) y `539a7f9` (cierre de la 7.6b);
   - `2b1703d` (7.6c, APK 1.4.12 / vc 26) y `f99833c` (cierre de la 7.6c y de la 7.6 completa);
-  - `a3cc3bb` (7.7a1, APK dev 1.4.13 / vc 27, solo Registro Dev) y el commit de este cierre (7.7a1).
+  - `a3cc3bb` (7.7a1, APK dev 1.4.13 / vc 27, solo Registro Dev) y `351e6ed` (cierre de la 7.7a1);
+  - `76fbe97` (7.7a2, APK dev 1.4.14 / vc 28, solo Registro Dev) y el commit de este cierre (7.7a2).
 
 ### Credenciales (nombres y ubicación, nunca valores)
 - `.env` (fuera de git; plantilla `.env.example`): `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (Poguis) y `EXPO_PUBLIC_SUPABASE_DEV_URL` / `EXPO_PUBLIC_SUPABASE_DEV_PUBLISHABLE_KEY` (Registro Dev). Solo claves `sb_publishable_`; 0 secret keys en los dos proyectos.
@@ -87,7 +88,7 @@ Estado al cerrar la Fase 6 (2026-11-11, commit `f97227f`), actualizado al cerrar
   - el protocolo completo de producción de siempre (abajo).
 - **Pendiente para el próximo APK de producción** (lista viva; se vacía el día del APK de producción). Producción está en 1.4.12 / vc 26 (Poguis 31 / 12 / 19, 8 migraciones, `user_version` 9):
   - 7.7a1 (`a3cc3bb`, 1.4.13 / vc 27): lectura por capítulos, ritmo en dos modos, D5, límite único y C-f. **Sin SQL.**
-  - 7.7a2 (1.4.14 / vc 28; aplicada, pendiente de verificación en Registro Dev): bloque K y obra «completa». **Con SQL:** la migración 9 de Supabase, `supabase/migrations/20261201000100_bloque_k.sql` (orden: aplicarla y verificarla con `supabase/verificar-fase7-7a2.sql`, 11/11, en Poguis justo antes del `install -r`), y la migración local 10, que corre sola al abrir la app.
+  - 7.7a2 (`76fbe97`, 1.4.14 / vc 28; verificada en Registro Dev): bloque K y obra «completa». **Con SQL:** la migración 9 de Supabase, `supabase/migrations/20261201000100_bloque_k.sql` (orden: aplicarla y verificarla con `supabase/verificar-fase7-7a2.sql`, 11/11, en Poguis justo antes del `install -r`), y la migración local 10, que corre sola al abrir la app.
 - **Dev siempre antes que producción.** Los experimentos van contra Registro Dev; nunca un APK de producción en un emulador con datos de prueba.
 - **Protocolo de instalación en producción:**
   1. respaldo "antes" desde la app;
@@ -921,3 +922,63 @@ Primera subfase cerrada con la regla del 2026-12-01 (§2): probada y cerrada sol
   - La transcripción también muestra `node -` con heredoc y `sed -i` escribiendo archivos del 22 al 26/11, la mayor parte antes de que existiera la regla.
   - Desde el aviso, solo Write / Edit; el script temporal de la verificación del respaldo se escribió con Write y se borró al terminar.
 - **Siguiente:** la **7.7a2** (bloque K y obra «completa», D7–D10, con migración).
+
+## 20. Fase 7.7a2 — bloque K y obra «completa» en lectura [CERRADA 2026-12-03, solo Registro Dev]
+Con ella queda cerrada la **Lectura (7.7a)**: la 7.7a1 y la 7.7a2. Cerrada solo en Registro Dev (regla del 2026-12-01, §2).
+
+- **Commits:** `76fbe97` (implementación, APK dev 1.4.14 / vc 28) y el commit de este cierre.
+- **Plan aprobado el 2026-12-01** con 7 ajustes:
+  1. el orden dentro de una vuelta no depende de que el ordenamiento sea estable: desempate explícito por la posición del capítulo en su obra (índice interno que no sale en el resultado; `interleavedOrder` y `sortOrder` no cambian), con un control negativo (un comparador que invierte los empates da otro orden);
+  2. `verificar-fase7-7a2.sql` sin la fila de «publicación de sync»: 11 filas, las 1–6 en false sin la migración;
+  3. `block_size` con el mismo tipo del mapeo que `frequency` y `series_count` (`int`); `read_whole` con `flag`;
+  4. confirmado que `getSeriesByCategory` (detalle) devuelve `read_whole` y que la categoría del detalle y del Registro trae `quotas_history` con `block_size`;
+  5. `probar-fase6-5`: la comparación con `f3772d9` excluye solo `quotas_history[].block_size`; lo demás sigue byte a byte;
+  6. N1: lo leído sale de la obra guardada (`watched_count` de originalList), también En espera, Terminado, Pausado o Nueva tras «Volver a leer»; sin leídos no se escribe `interleave_offset`; un caso de N1 en una obra En espera que después hace «Continuar», escrito a mano;
+  7. P1–P9 aceptadas.
+
+  Decisiones D7–D10, N1–N5 y el modelo de la cola en `claude/DISENO-ENTRETENIMIENTO.md` (Decisiones de la 7.7a2).
+- **Esquema:** migración local 10 (`user_version` 10) y la 9.ª de Supabase (`20261201000100_bloque_k.sql`); 16 tablas sincronizadas.
+- **Qué cambia:**
+  - **K** («capítulos seguidos de cada obra», 1–99) por categoría de lectura, en el historial de ritmo (desde mañana, R10, R11, un período NULL se congela con la K de la categoría); la cola usa la K de hoy (`getBlockSizeForDate` / `readingBlock`). En video, K = 1 fija y `block_size` NULL.
+  - **Obra «completa»** (`series.read_whole`): interruptor «Leer completa (sin alternar)» visible si el total (con el Capítulo 0) supera la K guardada; chip «Completa»; badge «Bloque: K cap.» en la categoría.
+  - **Cola:** P = vistos + `interleave_offset` (completa: P = `interleave_offset`); vuelta ⌊(P + k) / K⌋ (completa: ⌊P / K⌋); colocación con bloque completo r0·K − (completa ? 0 : vistos); «Reiniciar» no escribe offset; N1 es el único lugar nuevo donde se escribe. Con K = 1 y en video, idéntico a `a3cc3bb` (600 casos con semilla).
+- **Pruebas en la PC (etapa A):**
+  - `probar-fase7-7a2` (nueva): **46 OK** (T1–T14 a mano, motor puro y `loadData` real del Registro, `handleSave` / `openModal` / `handleEdit` reales, migración 10 sobre una BD v9 de `a3cc3bb`, la 9.ª de Supabase en PGlite, sync entre 2 dispositivos, compatibilidad a y b, estáticas).
+  - Todas las suites, en serie y con `probar-fase4` sola, con los mismos conteos que antes:
+
+    | Suite | OK | Suite | OK |
+    |---|---|---|---|
+    | fase0 | 22 | 7-2 | 17 |
+    | fase1 | 91 | 7-3 | 11 (0 diferencias) |
+    | dryrun1 | 60 | 7-4a | 35 |
+    | fase2 | 63 | 7-4b | 24 |
+    | fase3 | 104 | 7-5 | 61 |
+    | fase4 | 88 | 7-5b1 | 51 |
+    | fase5 | 35 | 7-5b2a | 33 |
+    | fase6 | 13 | 7-5b2b | 24 |
+    | 6-2 | 47 | 7-5c | 37 |
+    | 6-5 | 45 | 7-6a | 44 |
+    | 6-6 | 29 | 7-6b | 64 |
+    | 6-7 | 39 | 7-6c | 30 |
+    | 7-1 | 25 | 7-7a1 | 32 |
+    | tema | 58 | **7-7a2** | **46** |
+    | date | 24 | | |
+
+  - **Cambios declarados:** fase2 (9 archivos de migración); tema (migraciones 1–10 y 9 de Supabase); fase3 (versión y la huella de «15 tablas idénticas» sin contar las columnas nuevas en su valor al migrar); 6-5 (ajuste 5); los valores base de los arneses (`blockSize`, `readWhole` y `category` / `currentCategory` en null → K = 1) en 7-2, 7-4a, 7-4b, 7-5 (también en `construir`), 7-6a, 7-6b y 7-7a1; 7-5b1 y 7-6a (al abrir corre también la migración 10; la de la 7.6a pasa a ser la 8.ª, no la última); estáticas a pares de commits en 7-6b (`236d079`..`4331f6f`), 7-6c (`4331f6f`..`2b1703d`) y 7-7a1 (`2b1703d`..`a3cc3bb`); 7-6b (la cabecera de la tarjeta de lectura sin el chip «Completa»); 7-7a1 (versión «al menos»).
+  - **Herramientas:** `npx expo-doctor` 18/18; `npx expo export --platform android` sin errores (805 módulos, salida al scratchpad); `escanear-historial` y `verificar-secretos` en 0; `git diff --stat` = `git diff --ignore-cr-at-eol --stat`. Todos los archivos, también los temporales (en el scratchpad), con Write / Edit.
+- **APK dev** `registro-dev-1.4.14-vc28-76fbe97.apk`: sin `-mod-`, huella `fac61745…1033b9c`, 66.899.517 bytes (+11.292 frente al 1.4.13 dev), `assets/fonts/Lucide.ttf` una sola vez con las 4 Plus Jakarta Sans, los mismos avisos que el 1.4.13 (43 líneas `w:` y 7 «warning»), `verificar-secretos --apk` en 0.
+- **SQL en Registro Dev** (aplicado por el usuario antes del APK): `20261201000100_bloque_k.sql` → «Success. No rows returned»; `verificar-fase7-7a2` 11/11; `verificar-fase2` 22/22; `auditar-fase6` con todos los estrictos ok (informativo #31: 26 MB).
+- **Registro Dev:**
+  - `install -r` el 2026-12-01 a las 22:02:22, de vc 27 a 28, con el `firstInstallTime` 2026-11-02 13:00:52 antes y después; la migración local 10 se aplicó al abrir.
+  - Pruebas A–L del celular, el 2026-12-02 y el 2026-12-03 (con «Bloques 7.7a2» desde el 2026-12-02): todas OK.
+- **Respaldos** (copias y `--out` en el scratchpad):
+  - «antes» `registro_respaldo_20261201-220038` (app 1.4.13, v9): válido, formato 2, outbox vacía, 0 violaciones de FK.
+  - **Por error, «después» y «pruebas» son el mismo archivo** (`registro_respaldo_20261203-054511`, app 1.4.14, v10; mismas huellas SHA-256). **Se da por cubierto** con el análisis: válido (formato 2, outbox vacía, 0 FK, `integrity_check` ok, `backup_cleanup_pending` en NULL); `comparar-sync` antes vs ese archivo: las 9 tablas que la prueba no tocó son idénticas, el saldo es igual, ninguna fila viva se borró, y cada diferencia sale de la prueba (la categoría nueva y sus 2 períodos, 4 obras con sus temporadas y títulos, 8 filas de historial —7 vivas y 1 borrada por «Deshacer»—, y la categoría de nombre largo con solo `updated_at` y `block_size` cambiados al guardarla); la migración 10 quedó registrada en `_migration_log` con conteos iguales; `pre-migracion-v10` está en el listado; las filas existentes quedaron con `read_whole` 0 y `block_size` NULL (salvo esa categoría, 1).
+- **Verificación de los datos de la prueba:**
+  - «Bloques 7.7a2»: `block_size` 2; dos períodos vivos sin solaparse, K 3 (2026-12-02 → 2026-12-03) y K 2 (desde el 2026-12-04, abierto), `frequency` 3 en los dos.
+  - Categorías de la 7.7a1: la de nombre largo con `block_size` 1 y 0 períodos nuevos (R11); «Libros 7.7a1» con NULL, sin editar.
+  - Obras: Saga corta `read_whole` 1, 7 capítulos, Mirando; Batman, Spider-Man y Nueva con `read_whole` 0; `reading_history` vivo sin capítulos repetidos.
+  - La cola de hoy (`loadData` real, K 3) y la de mañana (K 2) coinciden con las esperadas del plan de prueba (paso I).
+- **Producción: pendiente** (regla del 2026-12-01; en la lista viva de §2, con la migración 9 de Supabase).
+- **Datos de prueba:** el usuario borra desde la app los de la 7.7a1 y la 7.7a2 (primero las 3 categorías, después los títulos de Pendiente); quedan sus tombstones.
+- **Siguiente:** la **7.7b** (Películas con ritmo, O14).
