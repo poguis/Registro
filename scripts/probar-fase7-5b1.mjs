@@ -536,7 +536,8 @@ seccion(`9. Migración 8 sobre una BD v7 de la app 1.4.1 (${REF_VIEJA}); vincula
         // 7.6a (cambio declarado): la migración 9 corre detrás de la 8 al abrir, así que también se pide
         // la copia pre-migracion-v9 y LATEST_VERSION es 9; lo de la migración 8 no cambia.
         // 7.7a2 (cambio declarado): también corre la 10 (copia pre-migracion-v10, LATEST_VERSION 10).
-        esperado: { uv7: 7, falla: { abre: false, uv: 7, tabla: false, col: false }, migra: { uv: LATEST_VERSION, tabla: true, col: true }, copia: ['pre-migracion-v8', 'pre-migracion-v9', 'pre-migracion-v10'], conteosIguales: true, vaciaTrasMigrar: 0, unique: 1, tagsNulos: 0, outboxSinCambios: true, franquiciaIntacta: 'Marvel', latest: 10 },
+        // 7.7b1 (cambio declarado): también corre la 11 (copia pre-migracion-v11, LATEST_VERSION 11).
+        esperado: { uv7: 7, falla: { abre: false, uv: 7, tabla: false, col: false }, migra: { uv: LATEST_VERSION, tabla: true, col: true }, copia: ['pre-migracion-v8', 'pre-migracion-v9', 'pre-migracion-v10', 'pre-migracion-v11'], conteosIguales: true, vaciaTrasMigrar: 0, unique: 1, tagsNulos: 0, outboxSinCambios: true, franquiciaIntacta: 'Marvel', latest: 11 },
         obtenido: { uv7, falla: { abre: abrio, ...leer(falla) }, migra: leer(migra), copia: copias, conteosIguales: !!p8 && Object.keys(p8.before).every((k) => p8.before[k] === p8.after[k]), vaciaTrasMigrar: p8 && p8.after.backlog_tags, unique, tagsNulos: nulos, outboxSinCambios: outboxN >= 0 && outboxN === (await (async () => { const d = new DatabaseSync(v7b, { readOnly: true }); try { return d.prepare('SELECT COUNT(*) n FROM outbox').get().n; } finally { d.close(); } })()), franquiciaIntacta: franq, latest: LATEST_VERSION },
     }]);
     await dev.svc.db.closeAsync();

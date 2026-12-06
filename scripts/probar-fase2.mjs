@@ -67,7 +67,7 @@ async function insert(db, table, values) {
 // ---------------------------------------------------------------------------
 section('Criterio 1: las migraciones se aplican desde cero (dos bases nuevas)');
 // Fase 7.4b: 5 archivos (el 5.º, 20261121000100_frecuencia_cuotas.sql, agrega entertainment_quotas_history.frequency).
-check('archivos de migración con formato <YYYYMMDDHHMMSS>_<nombre>.sql', migrationFiles.length === 9, migrationFiles.join(', ')); // 6.º: Fase 7.5; 7.º: Fase 7.5b1; 8.º: Fase 7.6a; 9.º: Fase 7.7a2
+check('archivos de migración con formato <YYYYMMDDHHMMSS>_<nombre>.sql', migrationFiles.length === 10, migrationFiles.join(', ')); // 6.º: Fase 7.5; 7.º: Fase 7.5b1; 8.º: Fase 7.6a; 9.º: Fase 7.7a2; 10.º: Fase 7.7b1
 let db;
 for (const attempt of [1, 2]) {
     const err = await fails(async () => { db = await freshDb(); });

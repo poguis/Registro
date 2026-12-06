@@ -2,7 +2,7 @@ import { getConnection, type Row } from '../db/connection';
 import { insertRow, updateRow, softDelete, softDeleteWhere, ownerOf } from './rows';
 import { deleteCategorySeries } from './series';
 import { getLocalDateString } from '../../services/backlogUtils';
-import { planRhythmChange, planStartDateChange, type RhythmAction } from '../../entertainment/rhythm';
+import { planRhythmChange, planStartDateChange, usesBlockSize, usesFrequency, type RhythmAction } from '../../entertainment/rhythm';
 import { canEditStartDate, decideResume } from '../../entertainment/category';
 
 // Categorías de entretenimiento (video/lectura), pausas e historial de cuotas.
@@ -25,14 +25,25 @@ type CategoryInput = {
     frequency: number; seriesCount: number | null; description: string | null; blockSize?: number | null;
 };
 
-// K a guardar al crear: en lectura la del formulario (por defecto 1); en video, NULL (D7).
+// K a guardar al crear: en lectura la del formulario (por defecto 1); en video y películas, NULL (D7;
+// 7.7b1 P8).
 const newBlockSize = (data: CategoryInput): number | null => {
-    if (data.type !== 'reading') return null;
+    if (!usesBlockSize(data.type)) return null;
     const n = Number(data.blockSize);
     return Number.isInteger(n) && n >= 1 && n <= 99 ? n : 1;
 };
 
+export const CATEGORY_TYPES = ['video', 'reading', 'movie'];
+
+// Fase 7.7b1 (D2, P6): una sola categoría de Películas viva por usuario (defensa; el formulario no la
+// ofrece si ya hay una) y el tipo de una categoría no cambia de o hacia Películas.
+async function liveMoviesCategory(userId: string): Promise<Row | null> {
+    return db().getFirstAsync<Row>("SELECT id FROM entertainment_categories WHERE user_id = ? AND type = 'movie' AND deleted_at IS NULL LIMIT 1", [userId]);
+}
+
 export async function addEntertainmentCategory(userId: string, data: CategoryInput): Promise<string> {
+    if (!CATEGORY_TYPES.includes(data.type)) throw new Error(`Tipo de categoría no válido: ${data.type}`);
+    if (data.type === 'movie' && await liveMoviesCategory(userId)) throw new Error('Ya hay una categoría de Películas');
     const daysString = JSON.stringify(data.daysOfWeek);
     const blockSize = newBlockSize(data);
     const categoryId = await insertRow('entertainment_categories', userId, {
@@ -51,7 +62,7 @@ export async function addEntertainmentCategory(userId: string, data: CategoryInp
         category_id: categoryId,
         quotas: daysString,
         start_date: data.startDate || getLocalDateString(),
-        frequency: data.type === 'reading' ? data.frequency : null,
+        frequency: usesFrequency(data.type) ? data.frequency : null,
         ...(blockSize !== null ? { block_size: blockSize } : {}),
     });
     return categoryId;
@@ -197,6 +208,9 @@ export async function updateEntertainmentCategory(id: string, data: CategoryInpu
         [id]
     );
     let startDate = data.startDate;
+    if (current && current.type !== data.type && (current.type === 'movie' || data.type === 'movie')) {
+        throw new Error('El tipo Películas no se cambia');
+    }
     if (current) {
         const today = getLocalDateString();
         if ((data.startDate || null) !== (current.start_date || null)) {
@@ -206,14 +220,14 @@ export async function updateEntertainmentCategory(id: string, data: CategoryInpu
         await applyRhythmActions(id, current.user_id, planRhythmChange({
             periods: await livePeriods(id),
             category: { ...current, type: data.type },
-            next: { quotas: data.daysOfWeek, frequency: data.frequency, blockSize: data.type === 'reading' ? data.blockSize : undefined },
+            next: { quotas: data.daysOfWeek, frequency: data.frequency, blockSize: usesBlockSize(data.type) ? data.blockSize : undefined },
             today,
         }));
     }
     // 7.7a2 (D8): la categoría guarda la K desde mañana (la del formulario), solo en lectura y solo si
     // viene; el historial decide la de cada día.
     const kValues: Row = {};
-    if (data.type === 'reading' && data.blockSize !== undefined && data.blockSize !== null) kValues.block_size = data.blockSize;
+    if (usesBlockSize(data.type) && data.blockSize !== undefined && data.blockSize !== null) kValues.block_size = data.blockSize;
     await updateRow('entertainment_categories', id, {
         name: data.name,
         type: data.type,
@@ -229,6 +243,8 @@ export async function updateEntertainmentCategory(id: string, data: CategoryInpu
 // Borrado lógico de la categoría y, en cascada, de sus pausas, cuotas, series,
 // temporadas e historial. Cada fila con su entrada en la outbox. Fase 7.5 (D5, corrección): los
 // títulos de Pendiente de las series vinculadas NO se borran; vuelven a Pendiente sin vínculo.
+// Fase 7.7b1 (P5 con el ajuste 2): en una categoría de Películas, las vistas quedan en Terminado y un
+// título con serie viva en otra categoría la sigue (series.deleteCategorySeries).
 export async function deleteEntertainmentCategory(id: string): Promise<void> {
     await deleteCategorySeries(id);
     await softDeleteWhere('entertainment_pauses', 'category_id = ?', [id]);

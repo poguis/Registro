@@ -622,6 +622,64 @@ class DatabaseService {
         }
     }
 
+    // --- PELÍCULAS (Fase 7.7b1) ---
+    // Cada acción en UNA transacción (serie de 1 unidad, su temporada, la fila de watch_history —el
+    // historial de video, P1— y el título por el punto único). Si la película cambió (otra pantalla o
+    // la sync), no escribe nada y devuelve success: false.
+
+    async getMoviesForCategory(userId, categoryId) {
+        if (!this.db) await this.init();
+        try {
+            return ok({ data: await backlog.getMoviesForCategory(userId, categoryId) });
+        } catch (error) {
+            return failed('Error reading movies:', error);
+        }
+    }
+
+    // «Empezar»: serie y película en Mirando (sin límite).
+    async startMovie(backlogId, categoryId) {
+        if (!this.db) await this.init();
+        try {
+            const id = await mutate(() => series.startMovie(backlogId, categoryId));
+            return ok({ id });
+        } catch (error) {
+            return failed('Error starting movie:', error);
+        }
+    }
+
+    // «Vista»: devuelve `undo`, la ficha de «Deshacer» (D7).
+    async markMovieSeen(backlogId, categoryId, timestamp = Date.now()) {
+        if (!this.db) await this.init();
+        try {
+            const undo = await mutate(() => series.markMovieSeen(backlogId, categoryId, timestamp));
+            return ok({ undo });
+        } catch (error) {
+            return failed('Error marking movie:', error);
+        }
+    }
+
+    // «Deshacer» una «Vista», exacto y revalidado.
+    async undoMovieSeen(undo) {
+        if (!this.db) await this.init();
+        try {
+            await mutate(() => series.undoMovieSeen(undo));
+            return ok();
+        } catch (error) {
+            return failed('Error undoing movie:', error);
+        }
+    }
+
+    // «Desmarcar» desde Vistas: la película vuelve a Pendiente (su serie e historial se borran).
+    async unmarkMovie(backlogId, categoryId) {
+        if (!this.db) await this.init();
+        try {
+            await mutate(() => series.unmarkMovie(backlogId, categoryId));
+            return ok();
+        } catch (error) {
+            return failed('Error unmarking movie:', error);
+        }
+    }
+
     // Fase 7.4a — vistos de una categoría desde el historial (una consulta).
     async getCategoryWatchedTotal(categoryId) {
         if (!this.db) await this.init();
@@ -960,6 +1018,7 @@ export const QUEUED_MUTATIONS = [
     'addEntertainmentCategory', 'pauseCategory', 'resumeCategory', 'updateEntertainmentCategory', 'deleteEntertainmentCategory',
     'addSeriesWithSeasons', 'updateSeriesWithSeasons', 'updateSeriesSortOrder', 'updateSeriesProgress', 'restartSeries', 'deleteSeries',
     'markEpisodesWatched', 'unmarkEpisodes', 'resumeSeries', 'undoMarkWatched',
+    'startMovie', 'markMovieSeen', 'undoMovieSeen', 'unmarkMovie',
     'addHistory', 'removeHistory', 'addReadingHistory', 'removeReadingHistory',
     'addBacklogItem', 'updateBacklogStatus', 'updateBacklogItem', 'deleteBacklogItem',
     'createBacklogTag', 'renameBacklogTag', 'deleteBacklogTag',

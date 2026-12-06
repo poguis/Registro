@@ -13,6 +13,9 @@ import { calculateBacklog, getLocalDateString } from '../services/backlogUtils';
 import { validateCategoryForm, canEditStartDate, ritmoDeTexto, textoDeRitmo, validateReadingRhythm, rhythmBadge, MAX_DIGITOS_RITMO } from '../entertainment/category';
 // Fase 7.7a2 (D7, N3): K de lectura («capítulos seguidos de cada obra») y su badge.
 import { textoDeBloque, textoDeBloqueGuardado, validateBlockSize, blockBadge, MAX_DIGITOS_BLOQUE } from '../entertainment/category';
+// Fase 7.7b1 (O14; D2, D11, P4, P6): categoría de Películas (una sola viva), «N por día» con días, sin
+// límite ni K; el tipo no se cambia al editar.
+import { validateMovieRhythm, textoDeRitmoPeliculas, movieRhythmBadge, categoryTypeOptions, isDuplicateMoviesCategory, TEXTOS_PELICULAS, MAX_DIGITOS_PELICULAS } from '../entertainment/category';
 import HojaConTeclado, { ScrollDeHoja } from '../components/HojaConTeclado';
 
 const DAYS = [
@@ -237,7 +240,8 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
             informar('Error', 'Por favor ingresa un nombre para la categoría.');
             return;
         }
-        if (validation.error === 'limite') {
+        // 7.7b1 (P8): Películas no tiene límite.
+        if (validation.error === 'limite' && type !== 'movie') {
             // 7.7a1 (P6): en lectura, «obras a la vez»; video sin cambios.
             informar('Error', type === 'reading' ? 'El límite de obras a la vez es obligatorio (mínimo 1).' : 'El límite de series activas es obligatorio (mínimo 1).');
             return;
@@ -248,6 +252,12 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
             ritmo = validateReadingRhythm({ frequency, selectedDays });
             if (ritmo.error === 'ritmo') { informar('Error', 'El ritmo es obligatorio: un número entero de 1 o más.'); return; }
             if (ritmo.error === 'dias') { informar('Error', 'Elige al menos un día de lectura.'); return; }
+        }
+        // 7.7b1 (D11): Películas, «N por día» (N entero ≥ 1) y al menos un día (orden nombre → ritmo → días).
+        if (type === 'movie') {
+            ritmo = validateMovieRhythm({ frequency, selectedDays });
+            if (ritmo.error === 'ritmo') { informar('Error', TEXTOS_PELICULAS.errorRitmo); return; }
+            if (ritmo.error === 'dias') { informar('Error', TEXTOS_PELICULAS.errorDias); return; }
         }
         // 7.7a2 (D7): K, después de los días (orden nombre → límite → ritmo → días → bloque).
         let bloque = null;
@@ -262,7 +272,7 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
             startDate,
             daysOfWeek: selectedDays,
             frequency: ritmo ? ritmo.frequency : (parseInt(frequency) || 0),
-            seriesCount: validation.seriesCount,
+            seriesCount: type === 'movie' ? null : validation.seriesCount, // 7.7b1 (P8): sin límite
             description,
             // 7.7a2: K solo en lectura (en video el dato queda igual que antes).
             ...(bloque ? { blockSize: bloque.blockSize } : {})
@@ -313,7 +323,9 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
         const base = '¿Estás seguro de que quieres eliminar esta categoría?';
         const una = type === 'reading' ? 'su obra vinculada' : 'su serie vinculada';
         const varias = type === 'reading' ? `sus ${n} obras vinculadas` : `sus ${n} series vinculadas`;
-        const mensaje = n === 0 ? base
+        // 7.7b1 (P5): en Películas, lo que pasa con las empezadas y las vistas (también en una duplicada).
+        const mensaje = type === 'movie' ? `${base} ${TEXTOS_PELICULAS.borrarCategoria}`
+            : n === 0 ? base
             : n === 1 ? `${base} Se borrará ${una} con todo su progreso y su título volverá a Pendiente, sin vínculo.`
             : `${base} Se borrarán ${varias} con todo su progreso y sus títulos volverán a Pendiente, sin vínculo.`;
         confirm({
@@ -352,6 +364,8 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
         } catch (e) { item._displayDays = 'No definido'; }
 
         const calc = calculateBacklog(item, item.totalWatched);
+        // 7.7b1 (P4): una categoría de Películas duplicada (la sync trajo dos) solo se puede borrar.
+        const duplicada = isDuplicateMoviesCategory(item, categories);
 
         return (
             <TouchableOpacity
@@ -360,7 +374,7 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
             >
                 <View style={styles.cardHeader}>
                     <View style={styles.cardIcon}>
-                        <Text style={{ fontSize: 20 }}>{item.type === 'video' ? '🎬' : '📚'}</Text>
+                        <Text style={{ fontSize: 20 }}>{item.type === 'video' ? '🎬' : item.type === 'movie' ? '🎞️' : '📚'}</Text>
                     </View>
                     <View style={{ flex: 1, minWidth: 0, marginLeft: 12 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
@@ -374,25 +388,29 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
                             </View>
 
                             <View style={styles.actionButtonsContainer}>
-                                <TouchableOpacity
-                                    style={styles.iconButton}
-                                    onPress={(e) => {
-                                        e.stopPropagation();
-                                        openModal(item);
-                                    }}
-                                >
-                                    <Text style={styles.iconButtonText}>✏️</Text>
-                                </TouchableOpacity>
+                                {!duplicada && (
+                                    <TouchableOpacity
+                                        style={styles.iconButton}
+                                        onPress={(e) => {
+                                            e.stopPropagation();
+                                            openModal(item);
+                                        }}
+                                    >
+                                        <Text style={styles.iconButtonText}>✏️</Text>
+                                    </TouchableOpacity>
+                                )}
 
-                                <TouchableOpacity
-                                    style={styles.iconButton}
-                                    onPress={(e) => {
-                                        e.stopPropagation();
-                                        handleTogglePause(item);
-                                    }}
-                                >
-                                    <Text style={styles.iconButtonText}>{item.is_paused ? '▶️' : '⏸️'}</Text>
-                                </TouchableOpacity>
+                                {!duplicada && (
+                                    <TouchableOpacity
+                                        style={styles.iconButton}
+                                        onPress={(e) => {
+                                            e.stopPropagation();
+                                            handleTogglePause(item);
+                                        }}
+                                    >
+                                        <Text style={styles.iconButtonText}>{item.is_paused ? '▶️' : '⏸️'}</Text>
+                                    </TouchableOpacity>
+                                )}
 
                                 <TouchableOpacity
                                     style={styles.iconButton}
@@ -436,8 +454,8 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
                                 </View>
                             )}
 
-                            {/* Límite Viendo Badge */}
-                            {(item.series_count !== null && item.series_count > 0) ? (
+                            {/* Límite Viendo Badge (7.7b1, P8: Películas no tiene límite) */}
+                            {item.type === 'movie' ? null : (item.series_count !== null && item.series_count > 0) ? (
                                 <View style={[styles.badge, { backgroundColor: theme.tones.naranja.bg }]}>
                                     <Text style={styles.badgeIcon}>👀</Text>
                                     <Text style={[styles.badgeText, { color: theme.tones.naranja.fg }]} numberOfLines={1}>
@@ -472,7 +490,21 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
                                     </Text>
                                 </View>
                             )}
+
+                            {/* 7.7b1 (P11): ritmo de Películas */}
+                            {item.type === 'movie' && (
+                                <View style={[styles.badge, { backgroundColor: theme.tones.morado.bg }]}>
+                                    <Text style={styles.badgeIcon}>⏱️</Text>
+                                    <Text style={[styles.badgeText, { color: theme.tones.morado.fg }]} numberOfLines={1}>
+                                        {movieRhythmBadge(item.frequency)}
+                                    </Text>
+                                </View>
+                            )}
                         </View>
+
+                        {duplicada && (
+                            <Text style={[styles.duplicadaText, { color: theme.behindFg }]}>{TEXTOS_PELICULAS.duplicada}</Text>
+                        )}
 
                         {/* Calculation Result */}
                         {calc && (
@@ -531,6 +563,18 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
                     <Text style={styles.emptySectionText}>No hay listas de lectura</Text>
                 )}
 
+                {/* 7.7b1 (O14): PELÍCULAS (una sola categoría viva; una duplicada se ve para borrarla) */}
+                <View style={[styles.sectionHeaderContainer, { marginTop: 25 }]}>
+                    <Text style={[styles.sectionHeaderTitle, { color: theme.ink }]}>🎞️ Películas</Text>
+                </View>
+                {categories.filter(c => c.type === 'movie').length > 0 ? (
+                    categories.filter(c => c.type === 'movie').map(item => (
+                        <View key={item.id}>{renderItem({ item })}</View>
+                    ))
+                ) : (
+                    <Text style={styles.emptySectionText}>No hay lista de películas</Text>
+                )}
+
                 <View style={{ height: 100 }} />
             </ScrollView>
 
@@ -559,19 +603,33 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
 
                             {/* Type Selector */}
                             <Text style={[styles.label, { color: theme.ink }]}>Tipo</Text>
+                            {/* 7.7b1 (D2, P6): Películas solo al crear y si no hay una viva; al editar, una
+                                categoría de Películas sigue siéndolo (sin selector) y video / lectura como siempre. */}
                             <View style={styles.typeContainer}>
-                                <TouchableOpacity
-                                    style={[styles.typeButton, type === 'video' && styles.typeButtonActive]}
-                                    onPress={() => setType('video')}
-                                >
-                                    <Text style={[styles.typeText, type === 'video' && styles.typeTextActive]}>Video 🎬</Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity
-                                    style={[styles.typeButton, type === 'reading' && styles.typeButtonActive]}
-                                    onPress={() => setType('reading')}
-                                >
-                                    <Text style={[styles.typeText, type === 'reading' && styles.typeTextActive]}>Lectura 📚</Text>
-                                </TouchableOpacity>
+                                {categoryTypeOptions(categories, isEditing ? type : null).includes('video') && (
+                                    <TouchableOpacity
+                                        style={[styles.typeButton, type === 'video' && styles.typeButtonActive]}
+                                        onPress={() => setType('video')}
+                                    >
+                                        <Text style={[styles.typeText, type === 'video' && styles.typeTextActive]} numberOfLines={1}>Video 🎬</Text>
+                                    </TouchableOpacity>
+                                )}
+                                {categoryTypeOptions(categories, isEditing ? type : null).includes('reading') && (
+                                    <TouchableOpacity
+                                        style={[styles.typeButton, type === 'reading' && styles.typeButtonActive]}
+                                        onPress={() => setType('reading')}
+                                    >
+                                        <Text style={[styles.typeText, type === 'reading' && styles.typeTextActive]} numberOfLines={1}>Lectura 📚</Text>
+                                    </TouchableOpacity>
+                                )}
+                                {categoryTypeOptions(categories, isEditing ? type : null).includes('movie') && (
+                                    <TouchableOpacity
+                                        style={[styles.typeButton, type === 'movie' && styles.typeButtonActive]}
+                                        onPress={() => { setType('movie'); setFrequency(textoDeRitmoPeliculas(frequency)); }}
+                                    >
+                                        <Text style={[styles.typeText, type === 'movie' && styles.typeTextActive]} numberOfLines={1}>Películas 🎞️</Text>
+                                    </TouchableOpacity>
+                                )}
                             </View>
 
                             {/* Start Date - Custom Calendar Trigger */}
@@ -688,8 +746,26 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
                                 </>
                             )}
 
-                            {/* O1 (7.4a): obligatorio en video y en lectura, mínimo 1. D6 (7.7a1): un solo campo. */}
-                            <View style={styles.row}>
+                            {/* 7.7b1 (D11): Películas, solo «N por día» (dígitos, máximo 3), con días. */}
+                            {type === 'movie' && (
+                                <>
+                                    <Text style={[styles.label, { color: theme.ink }]}>Películas por día (N)</Text>
+                                    <TextInput
+                                        style={[styles.input, { backgroundColor: theme.raised, color: theme.ink, borderColor: theme.line }]}
+                                        placeholder="N (mínimo 1)"
+                                        placeholderTextColor={theme.muted}
+                                        keyboardType="number-pad"
+                                        maxLength={MAX_DIGITOS_PELICULAS}
+                                        value={textoDeRitmoPeliculas(frequency)}
+                                        onChangeText={(val) => setFrequency(textoDeRitmoPeliculas(val))}
+                                    />
+                                    <Text style={styles.hintText}>{TEXTOS_PELICULAS.ayudaRitmo}</Text>
+                                </>
+                            )}
+
+                            {/* O1 (7.4a): obligatorio en video y en lectura, mínimo 1. D6 (7.7a1): un solo campo.
+                                7.7b1 (P8): Películas no tiene límite. */}
+                            {type !== 'movie' && <View style={styles.row}>
                                 <View style={styles.fullWidth}>
                                     <Text style={[styles.label, { color: theme.ink }]}>{type === 'video' ? 'Series a la vez' : 'Obras a la vez'}</Text>
                                     <TextInput
@@ -701,7 +777,7 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
                                         onChangeText={setSeriesCount}
                                     />
                                 </View>
-                            </View>
+                            </View>}
 
                             {/* Description */}
                             <Text style={[styles.label, { color: theme.ink }]}>Descripción</Text>
@@ -1201,6 +1277,11 @@ const makeStyles = (t) => StyleSheet.create({
         paddingVertical: 2,
         borderRadius: 4,
         marginLeft: 8,
+    },
+    duplicadaText: {
+        fontSize: 12,
+        fontFamily: FONT.semibold,
+        marginTop: 6,
     },
     pausedBadgeText: {
         color: t.onDanger,

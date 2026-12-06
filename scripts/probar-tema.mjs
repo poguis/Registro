@@ -18,13 +18,17 @@
 //     accessibilityRole="button", aviso con accessibilityLiveRegion; proveedores en la raíz.
 //  7. Esquema conocido: la dirección visual no tocó el esquema (LATEST_VERSION 6, 5 archivos de
 //     Supabase); desde la 7.5, LATEST_VERSION = 7 (migraciones 1–7) y 6 archivos en supabase/migrations;
-//     desde la 7.5b1, LATEST_VERSION = 8 y 7 archivos; desde la 7.6a, LATEST_VERSION = 9 y 8 archivos.
+//     desde la 7.5b1, LATEST_VERSION = 8 y 7 archivos; desde la 7.6a, LATEST_VERSION = 9 y 8 archivos;
+//     desde la 7.7a2, 10 y 9; desde la 7.7b1, 11 y 10.
 //  8. Teclado (corrección 1.4.3 de la 7.5b1): todo formulario u hoja con TextInput del módulo de
 //     entretenimiento usa src/components/HojaConTeclado.js (alto del teclado de los eventos de RN +
 //     insets de safe-area, sin KeyboardAvoidingView ni Modal), montada directamente en la vista raíz
 //     de la pantalla; Atrás tiene un solo listener (App.js) que primero cierra la hoja abierta.
 //     Desde la 7.5b2a, UNA excepción acotada: el campo de búsqueda de Pendiente (nativeID
 //     "busquedaPendiente", en src/components/BuscarPendiente.js, dibujado una vez en la cabecera).
+//     Desde la 7.7b1 (ampliación declarada) se acepta en EXACTAMENTE dos pantallas, Pendiente y
+//     Películas: cada una lo dibuja una vez arriba, antes del paginador, y suma el alto del teclado al
+//     relleno de la página; un tercer uso, o uno que no esté arriba, falla.
 //  9. Íconos (7.5b2a, F4): solo src/components/Icono.js importa @react-native-vector-icons (y solo la
 //     entrada /static); todo <Icono> lleva color del tema.
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
@@ -209,10 +213,10 @@ check('SheetContext: cola de hojas (de a una) y confirm como promesa', /cola/i.t
 console.log('\n== 7. Sin cambios de esquema ==');
 const MIG = leer('src/services/migrations.js');
 const versiones = [...MIG.matchAll(/^\s*version:\s*(\d+),/gm)].map((m) => Number(m[1]));
-check('migraciones locales 1–10 (LATEST_VERSION = 10, Fase 7.7a2)', JSON.stringify(versiones) === JSON.stringify([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), versiones.join(', '));
+check('migraciones locales 1–11 (LATEST_VERSION = 11, Fase 7.7b1)', JSON.stringify(versiones) === JSON.stringify([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), versiones.join(', '));
 const SUPA = readdirSync(join(RAIZ, 'supabase/migrations')).sort();
-const ESPERADAS = ['20261026000100_server_updated_at.sql', '20261026000200_tablas.sql', '20261026000300_indices_triggers.sql', '20261026000400_rls_grants.sql', '20261121000100_frecuencia_cuotas.sql', '20261122000100_vinculo_pendiente.sql', '20261124000100_etiquetas.sql', '20261128000100_capitulo_cero.sql', '20261201000100_bloque_k.sql'];
-check('supabase/migrations: los 9 archivos esperados (9.º de la Fase 7.7a2)', JSON.stringify(SUPA) === JSON.stringify(ESPERADAS), SUPA.join(', '));
+const ESPERADAS = ['20261026000100_server_updated_at.sql', '20261026000200_tablas.sql', '20261026000300_indices_triggers.sql', '20261026000400_rls_grants.sql', '20261121000100_frecuencia_cuotas.sql', '20261122000100_vinculo_pendiente.sql', '20261124000100_etiquetas.sql', '20261128000100_capitulo_cero.sql', '20261201000100_bloque_k.sql', '20261203000100_tipo_peliculas.sql'];
+check('supabase/migrations: los 10 archivos esperados (10.º de la Fase 7.7b1)', JSON.stringify(SUPA) === JSON.stringify(ESPERADAS), SUPA.join(', '));
 
 console.log('\n== 8. Teclado: el campo con el foco nunca queda tapado (correcciones 1.4.3 y 1.4.4) ==');
 const HCT = sinComentarios(leer('src/components/HojaConTeclado.js'));
@@ -239,7 +243,8 @@ check('Atrás: un solo listener de hardwareBackPress (App.js) y lo primero de ha
 const ARCHIVOS_TECLADO = ['src/screens/BacklogScreen.js', 'src/components/EtiquetasCampo.js', 'src/components/EtiquetasGestionHoja.js',
     'src/screens/SeriesAnimeScreen.js', 'src/screens/SeriesDetailScreen.js', 'src/screens/ReadingDetailScreen.js',
     'src/components/FiltrosPendienteHoja.js', 'src/components/EtiquetasFiltro.js', 'src/components/BuscarPendiente.js',
-    'src/components/PendientePicker.js']; // 7.5b2b: el selector pasó a HojaConTeclado (tiene búsqueda)
+    'src/components/PendientePicker.js', // 7.5b2b: el selector pasó a HojaConTeclado (tiene búsqueda)
+    'src/screens/PeliculasScreen.js']; // 7.7b1: «Nueva película» en HojaConTeclado
 const CAMPOS = new Set(['TextInput', 'EtiquetasCampo']);
 // 7.5b2a: la ÚNICA excepción a "todo TextInput dentro de una HojaConTeclado". La app es solo
 // vertical y este campo queda en la franja de arriba de la pantalla (insets.top + ~56 dp); el
@@ -310,6 +315,7 @@ check('control negativo: el revisor encuentra las 4 violaciones sembradas (campo
 // sin multiline; (b) ese nativeID aparece en un solo TextInput de todo src/; (c) BacklogScreen dibuja
 // <BuscarPendiente> exactamente una vez, fuera de HojaConTeclado, Modal, listas y del paginador, y
 // antes de <PaginadorEstados>.
+const PANTALLAS_BUSQUEDA = ['src/screens/BacklogScreen.js', 'src/screens/PeliculasScreen.js'];
 function revisarExcepcion(fuentes) {
     const malas = [];
     let conId = 0;
@@ -340,21 +346,29 @@ function revisarExcepcion(fuentes) {
             if (inputs.length !== 1) malas.push(`${archivo}: ${inputs.length} TextInput (se acepta solo 1)`);
             if (inputs.some((el) => !esCampoExceptuado(el, archivo))) malas.push(`${archivo}: un TextInput sin el nativeID de la excepción o multilínea`);
         }
-        if (archivo === 'src/screens/BacklogScreen.js') {
+        // 7.7b1: exactamente dos pantallas aceptadas (Pendiente y Películas); en cualquier otro archivo,
+        // un <BuscarPendiente> es un tercer uso y falla.
+        if (usos.length && !PANTALLAS_BUSQUEDA.includes(archivo)) malas.push(`${archivo}:${usos[0].linea} <BuscarPendiente> fuera de las dos pantallas aceptadas (Pendiente y Películas)`);
+        if (PANTALLAS_BUSQUEDA.includes(archivo)) {
             if (usos.length !== 1) malas.push(`${archivo}: <BuscarPendiente> ${usos.length} veces (se acepta 1)`);
             for (const u of usos) {
                 const prohibidos = u.anc.filter((a) => ['HojaConTeclado', 'Modal', 'FlatList', 'ScrollView', 'ListaDeHoja', 'ScrollDeHoja', 'PaginadorEstados'].includes(a));
                 if (prohibidos.length) malas.push(`${archivo}:${u.linea} <BuscarPendiente> dentro de ${prohibidos.join('/')}`);
                 if (paginador === null || u.inicio > paginador) malas.push(`${archivo}:${u.linea} <BuscarPendiente> no está antes de <PaginadorEstados>`);
             }
+            // El alto del teclado se suma al relleno de la página (listener propio + paddingBottom).
+            if (!/Keyboard\.addListener\('keyboardDidShow'/.test(codigo) || !/paddingBottom:\s*100 \+ teclado/.test(codigo)) {
+                malas.push(`${archivo}: la página no suma el alto del teclado a su relleno`);
+            }
         }
     }
+    for (const p of PANTALLAS_BUSQUEDA) if (!(p in fuentes)) malas.push(`${p}: no está (se esperan las dos pantallas)`);
     if (conId !== 1) malas.push(`nativeID "${EXCEPCION_TECLADO.nativeID}" en ${conId} TextInput (se acepta 1)`);
     return malas;
 }
 const fuentesExcepcion = Object.fromEntries(TODO_SRC.filter((f) => /\.(js|jsx)$/.test(f)).map((f) => [f, leer(f)]));
 const malasExcepcion = revisarExcepcion(fuentesExcepcion);
-check(`excepción acotada de teclado: un solo TextInput fuera de hoja, nativeID="${EXCEPCION_TECLADO.nativeID}" en ${EXCEPCION_TECLADO.archivo} (único en src/, sin multiline) y <BuscarPendiente> una vez en la cabecera de Pendiente, antes del paginador — motivo: ${EXCEPCION_TECLADO.motivo}`,
+check(`excepción acotada de teclado: un solo TextInput fuera de hoja, nativeID="${EXCEPCION_TECLADO.nativeID}" en ${EXCEPCION_TECLADO.archivo} (único en src/, sin multiline) y <BuscarPendiente> en exactamente dos pantallas (Pendiente y Películas, 7.7b1), una vez arriba en cada una, antes del paginador y con el alto del teclado sumado al relleno — motivo: ${EXCEPCION_TECLADO.motivo}`,
     malasExcepcion.length === 0, malasExcepcion.join(' | '));
 {
     // Controles negativos: cada copia sembrada tiene que fallar (revisarTeclado o revisarExcepcion).
@@ -377,6 +391,13 @@ check(`excepción acotada de teclado: un solo TextInput fuera de hoja, nativeID=
         return sembrar(codigo, apertura, `${apertura}\n<TextInput nativeID="${EXCEPCION_TECLADO.nativeID}" />`);
     };
     const conSegundo = (codigo) => sembrar(codigo, '<TouchableOpacity', '<TextInput value="y" />\n            <TouchableOpacity');
+    // 7.7b1: 6 = un tercer uso; 7 = el de Películas dentro de su página; 8 = Películas sin el teclado.
+    const PELIS = leer('src/screens/PeliculasScreen.js');
+    const aperturaSerie = (/<SafeAreaView[^>]*>/.exec(SERIE) || [''])[0];
+    const tercerUso = sembrar(SERIE, aperturaSerie, `${aperturaSerie}\n<BuscarPendiente value="" onChange={() => {}} onCerrar={() => {}} />`);
+    const usoPelis = (/<BuscarPendiente[\s\S]*?\/>/.exec(PELIS) || [''])[0];
+    const pelisAbajo = sembrar(PELIS.replace(usoPelis, '<View />'), '<View style={styles.emptyContainer}>', `<View style={styles.emptyContainer}>${usoPelis}`);
+    const pelisSinTeclado = sembrar(PELIS, 'paddingBottom: 100 + teclado', 'paddingBottom: 100');
     const casos = [
         { caso: '1. un segundo TextInput fuera de una hoja en BacklogScreen', malas: revisarTeclado(sembrar(BACK, cabecera, `<TextInput value="x" />\n${cabecera}`), 'src/screens/BacklogScreen.js') },
         { caso: '2. el mismo nativeID en otro archivo (copia de SeriesDetailScreen)', malas: [
@@ -389,9 +410,13 @@ check(`excepción acotada de teclado: un solo TextInput fuera de hoja, nativeID=
             ...revisarExcepcion({ ...fuentesExcepcion, [EXCEPCION_TECLADO.archivo]: conSegundo(BUSC) }),
         ] },
         { caso: '5. <BuscarPendiente> dibujado dentro de la página del paginador', malas: revisarExcepcion({ ...fuentesExcepcion, 'src/screens/BacklogScreen.js': dentroPagina }) },
+        // 7.7b1 (ampliación a dos pantallas):
+        { caso: '6. un tercer uso de <BuscarPendiente> (copia en SeriesDetailScreen)', malas: revisarExcepcion({ ...fuentesExcepcion, 'src/screens/SeriesDetailScreen.js': tercerUso }) },
+        { caso: '7. <BuscarPendiente> de Películas que no está arriba (dentro de la página del paginador)', malas: revisarExcepcion({ ...fuentesExcepcion, 'src/screens/PeliculasScreen.js': pelisAbajo }) },
+        { caso: '8. Películas sin el alto del teclado en el relleno de la página', malas: revisarExcepcion({ ...fuentesExcepcion, 'src/screens/PeliculasScreen.js': pelisSinTeclado }) },
     ];
     for (const c of casos) console.log(`     control ${c.malas.length > 0 ? 'detectado' : 'NO DETECTADO'}: ${c.caso}${c.malas.length ? ' — ' + c.malas[0] : ''}`);
-    check('control negativo de la excepción: el revisor encuentra las 5 violaciones sembradas (listadas arriba)', casos.every((c) => c.malas.length > 0), casos.filter((c) => !c.malas.length).map((c) => c.caso).join(' | '));
+    check('control negativo de la excepción: el revisor encuentra las 8 violaciones sembradas (listadas arriba)', casos.every((c) => c.malas.length > 0), casos.filter((c) => !c.malas.length).map((c) => c.caso).join(' | '));
 }
 // 1.4.4 (D1): ninguna hoja tiene un alto fijo o en porcentaje en su tarjeta (el hijo directo de
 // HojaConTeclado) ni en su ScrollDeHoja / ListaDeHoja: el máximo lo pone HojaConTeclado (alturaHoja).

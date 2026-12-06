@@ -40,7 +40,9 @@ export async function reflectLinkedBacklogStatus(backlogId: string | null | unde
 // D5 (corrección de la 7.5): al borrar una categoría, los títulos de sus series vinculadas vuelven
 // a Pendiente, sin vínculo (desde Mirando o Terminado), si no les queda ninguna serie viva. Una
 // consulta para todos; escribe solo los que cambian. Devuelve cuántos escribió.
-export async function releaseLinkedTitles(backlogIds: string[]): Promise<number> {
+// Fase 7.7b1 (P5): con `conservarTerminado`, un título en Terminado se queda en Terminado (borrar la
+// categoría de Películas: las vistas no vuelven a Pendiente).
+export async function releaseLinkedTitles(backlogIds: string[], opciones: { conservarTerminado?: boolean } = {}): Promise<number> {
     const ids = [...new Set((backlogIds || []).filter(Boolean))];
     if (ids.length === 0) return 0;
     const rows = await db().getAllAsync<Row>(
@@ -50,7 +52,11 @@ export async function releaseLinkedTitles(backlogIds: string[]): Promise<number>
         ids
     );
     let n = 0;
-    for (const t of rows) if (t.vivas === 0 && t.status !== 'Pendiente' && await writeBacklogStatus(t.id, 'Pendiente')) n++;
+    for (const t of rows) {
+        if (t.vivas !== 0 || t.status === 'Pendiente') continue;
+        if (opciones.conservarTerminado && t.status === 'Terminado') continue;
+        if (await writeBacklogStatus(t.id, 'Pendiente')) n++;
+    }
     return n;
 }
 
@@ -104,10 +110,28 @@ async function softDeleteLinkedTitle(backlogId: string): Promise<void> {
 // títulos de las vinculadas NO se borran: vuelven a Pendiente sin vínculo (releaseLinkedTitles).
 // Las series sin vínculo se borran igual que antes (deleteSeriesRows es lo mismo que hacía
 // deleteSeriesCascade con ellas).
+// Fase 7.7b1 (P5 con el ajuste 2): en una categoría de Películas (también una duplicada), después de
+// borrar sus series el estado de cada título afectado se recalcula con la regla general: si le queda
+// una serie viva en otra categoría, la sigue (reflectLinkedBacklogStatus); si no, el que estaba en
+// Mirando vuelve a Pendiente y el Terminado se queda en Terminado. Nunca se manda a Pendiente un
+// título con una serie viva.
 export async function deleteCategorySeries(categoryId: string): Promise<void> {
+    // La categoría todavía está viva: deleteEntertainmentCategory la borra después de sus series.
+    const category = await db().getFirstAsync<Row>('SELECT type FROM entertainment_categories WHERE id = ? AND deleted_at IS NULL', [categoryId]);
     const live = await db().getAllAsync<Row>('SELECT id, backlog_id FROM series WHERE category_id = ? AND deleted_at IS NULL', [categoryId]);
     for (const s of live) await deleteSeriesRows(s.id);
-    await releaseLinkedTitles(live.map((s) => s.backlog_id));
+    if (!category || category.type !== 'movie') {
+        await releaseLinkedTitles(live.map((s) => s.backlog_id));
+        return;
+    }
+    const titulos = [...new Set(live.map((s) => s.backlog_id).filter(Boolean))] as string[];
+    const sinSerie: string[] = [];
+    for (const id of titulos) {
+        const otra = await db().getFirstAsync<Row>('SELECT id FROM series WHERE backlog_id = ? AND deleted_at IS NULL LIMIT 1', [id]);
+        if (otra) await reflectLinkedBacklogStatus(id);
+        else sinSerie.push(id);
+    }
+    await releaseLinkedTitles(sinSerie, { conservarTerminado: true });
 }
 
 // Borrar un título vinculado desde Pendiente: sus series vivas (con temporadas e historial) y el
@@ -436,6 +460,124 @@ export async function deleteSeriesCascade(seriesId: string): Promise<void> {
     const row = await db().getFirstAsync<Row>('SELECT backlog_id FROM series WHERE id = ? AND deleted_at IS NULL', [seriesId]);
     await deleteSeriesRows(seriesId);
     if (row && row.backlog_id) await softDeleteLinkedTitle(row.backlog_id);
+}
+
+// ---------------------------------------------------------------- Películas (Fase 7.7b1)
+// D5: cada película empezada o vista tiene UNA serie vinculada de 1 unidad en la categoría de
+// Películas vigente (una fila de seasons con número 1 y 1 capítulo); «Vista» = una fila de
+// watch_history (P1: el historial de películas va siempre con el de video, MOVIE_KIND). Todo pasa por
+// el punto único (insertSeriesRow / updateSeriesRow / deleteSeriesRows y, para el título,
+// reflectLinkedBacklogStatus / releaseLinkedTitles) dentro de la transacción del llamador (la
+// fachada envuelve cada acción en UNA mutate). Si algo no cuadra (otra pantalla o la sync cambiaron la
+// película), lanza MovieUnavailableError sin escribir nada.
+const MOVIE_KIND: HistoryKind = 'watch';
+const MOVIE_SEASON: SeasonInput[] = [{ season_number: 1, episode_count: 1, has_episode_zero: 0 }];
+const MOVIE_EP = { season: 1, episode: 1 };
+
+export class MovieUnavailableError extends Error {
+    motivo: string;
+    constructor(motivo: string) { super(`La película ya no está disponible: ${motivo}`); this.motivo = motivo; }
+}
+
+// P4: la categoría de Películas vigente del usuario (la viva más antigua) o null.
+async function activeMoviesCategoryId(userId: string): Promise<string | null> {
+    const row = await db().getFirstAsync<Row>(
+        "SELECT id FROM entertainment_categories WHERE user_id = ? AND type = 'movie' AND deleted_at IS NULL ORDER BY created_at ASC, id ASC LIMIT 1",
+        [userId]
+    );
+    return row ? row.id : null;
+}
+
+// La película (viva y de tipo película), la categoría (la vigente) y las series vivas vinculadas.
+async function movieContext(backlogId: string, categoryId: string): Promise<{ title: Row; series: Row[] }> {
+    const title = await db().getFirstAsync<Row>('SELECT id, user_id, type, status, title FROM backlog WHERE id = ? AND deleted_at IS NULL', [backlogId]);
+    if (!title || title.type !== 'movie') throw new MovieUnavailableError('titulo');
+    if ((await activeMoviesCategoryId(title.user_id)) !== categoryId) throw new MovieUnavailableError('categoria');
+    const series = await db().getAllAsync<Row>(
+        'SELECT id, category_id, status FROM series WHERE backlog_id = ? AND deleted_at IS NULL ORDER BY created_at ASC, id ASC',
+        [backlogId]
+    );
+    return { title, series };
+}
+
+async function insertMovieSeries(userId: string, categoryId: string, title: Row): Promise<string> {
+    const seriesId = await insertSeriesRow(userId, {
+        category_id: categoryId, name: title.title, description: null, status: 'Mirando',
+        current_season: 1, current_episode: 1, initial_season: 1, initial_episode: 1, total_seasons: 1,
+        sort_order: await nextSortOrder(categoryId), cycle_offset: 0, interleave_offset: 0, last_watched_at: 0,
+        backlog_id: title.id,
+    });
+    await upsertSeasons(userId, seriesId, MOVIE_SEASON);
+    return seriesId;
+}
+
+// «Empezar» (D6): la película en Pendiente y sin serie → serie Mirando (+ su temporada); el título pasa
+// a Mirando (reflect). Sin límite (series_count NULL). Outbox: series, seasons, backlog.
+export async function startMovie(backlogId: string, categoryId: string): Promise<string> {
+    const { title, series } = await movieContext(backlogId, categoryId);
+    if (title.status !== 'Pendiente' || series.length > 0) throw new MovieUnavailableError('estado');
+    return insertMovieSeries(title.user_id, categoryId, title);
+}
+
+// Ficha de «Deshacer» de una «Vista» (D7): 'viendo' = la película ya estaba en Mirando (con su serie,
+// o sin ella: P2 corregida) y deshacer la devuelve a Mirando; 'directo' = desde Pendientes, y deshacer
+// la devuelve a Pendiente con la serie borrada.
+export type MovieUndo = { mode: 'viendo' | 'directo'; seriesId: string; backlogId: string; undo: MarkUndo };
+
+// «Vista» (D6): una fila de historial + serie Terminado + título Terminado, en la transacción del
+// llamador, sin la hoja de En espera / Terminado.
+//   - desde Viendo con su serie: markEpisodesWatched (outbox: watch_history, series, backlog);
+//   - desde Viendo SIN serie (P2 corregida: Mirando puesto a mano antes de la categoría): crea la serie
+//     en Mirando y la marca (outbox: series, seasons, watch_history, backlog);
+//   - desde Pendientes (directo): crea la serie y la marca (las mismas 4).
+export async function markMovieSeen(backlogId: string, categoryId: string, timestamp: number): Promise<MovieUndo> {
+    const { title, series } = await movieContext(backlogId, categoryId);
+    let seriesId: string;
+    let mode: MovieUndo['mode'];
+    if (title.status === 'Mirando') {
+        if (series.length > 1) throw new MovieUnavailableError('series');
+        const s = series[0];
+        if (s && (s.category_id !== categoryId || (s.status !== 'Mirando' && s.status !== 'Nueva'))) throw new MovieUnavailableError('serie');
+        seriesId = s ? s.id : await insertMovieSeries(title.user_id, categoryId, title);
+        mode = 'viendo';
+    } else if (title.status === 'Pendiente') {
+        if (series.length > 0) throw new MovieUnavailableError('series');
+        seriesId = await insertMovieSeries(title.user_id, categoryId, title);
+        mode = 'directo';
+    } else {
+        throw new MovieUnavailableError('estado');
+    }
+    const undo = await markEpisodesWatched(seriesId, MOVIE_KIND, [MOVIE_EP], timestamp, { ...MOVIE_EP, status: 'Terminado' });
+    return { mode, seriesId, backlogId, undo };
+}
+
+// «Deshacer» una «Vista» (D7), exacto y revalidado (undoCheck: la serie como la dejó la marca y la fila
+// creada como la más reciente de su capítulo); si no cuadra, lanza UndoStaleError sin escribir.
+//   - 'viendo': undoMarkWatched (borra solo esa fila; serie y título vuelven a Mirando);
+//   - 'directo': borra la serie con su temporada y su historial (deleteSeriesRows) y el título vuelve a
+//     Pendiente (releaseLinkedTitles). Outbox: seasons, watch_history, series, backlog.
+export async function undoMovieSeen(token: MovieUndo): Promise<void> {
+    if (!token || !token.undo || !token.seriesId) throw new UndoStaleError('filaCambio');
+    if (token.mode === 'viendo') return undoMarkWatched(token.seriesId, MOVIE_KIND, token.undo);
+    const serie = await db().getFirstAsync<Row>(SNAPSHOT_SQL, [token.seriesId]);
+    const latestId = token.undo.episode ? await latestHistoryRowId(MOVIE_KIND, token.seriesId, token.undo.episode) : null;
+    const check = undoCheck({ undo: token.undo, serie, latestId });
+    if (check !== 'ok') throw new UndoStaleError(check);
+    const vinculo = await db().getFirstAsync<Row>('SELECT backlog_id FROM series WHERE id = ? AND deleted_at IS NULL', [token.seriesId]);
+    if (!vinculo || vinculo.backlog_id !== token.backlogId) throw new UndoStaleError('serieCambio');
+    await deleteSeriesRows(token.seriesId);
+    await releaseLinkedTitles([token.backlogId]);
+}
+
+// «Desmarcar» desde Vistas (D7, con confirmación en la pantalla): la película vuelve a Pendiente; su
+// serie (temporada e historial) se borra. Una vista de antes de la categoría (D4, sin serie: P3) solo
+// cambia el título. Outbox: seasons, watch_history, series, backlog (o solo backlog).
+export async function unmarkMovie(backlogId: string, categoryId: string): Promise<void> {
+    const { title, series } = await movieContext(backlogId, categoryId);
+    if (title.status !== 'Terminado') throw new MovieUnavailableError('estado');
+    if (series.some((s) => s.category_id !== categoryId)) throw new MovieUnavailableError('serie');
+    for (const s of series) await deleteSeriesRows(s.id);
+    await releaseLinkedTitles([title.id]);
 }
 
 export async function getFullWatchlist(userId: string, categoryId: string | null = null): Promise<Row[]> {

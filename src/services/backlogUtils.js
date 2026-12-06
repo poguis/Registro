@@ -66,14 +66,14 @@ export const getFrequencyForDate = (date, category) => {
 // Fase 7.7a2 (D7, D8): K («capítulos seguidos de cada obra») vigente en una fecha, solo en lectura =
 // la del período del historial que la cubre o, si ese período no la tiene (NULL), la de la
 // categoría; sin ninguna, 1. Entero de 1 a 99 (un valor fuera de rango cuenta como ausente). En video,
-// siempre 1.
+// siempre 1. Fase 7.7b1 (P8): en películas también 1 (no tienen K).
 const validBlockSize = (v) => {
     if (v === null || v === undefined || v === '') return null;
     const n = Number(v);
     return Number.isInteger(n) && n >= 1 && n <= 99 ? n : null;
 };
 export const getBlockSizeForDate = (date, category) => {
-    if (!category || category.type !== 'reading') return 1;
+    if (!category || category.type === 'video' || category.type === 'movie') return 1;
     const dStr = getLocalDateString(date);
     const history = category.quotas_history || [];
     const record = history.find(h => dStr >= h.start_date && dStr <= (h.end_date || '9999-12-31'));
@@ -154,9 +154,11 @@ export const calculateBacklog = (category, totalWatched = 0) => {
     }
 
     // Meta exacta de lectura como fracción readingNum / readingDen (para los días de atraso/adelanto).
+    // Fase 7.7b1 (D11): la rama de lectura vale para todo lo que no es video (lectura y películas,
+    // que guardan su ritmo igual: frecuencia por período y días activos).
     let readingNum = 0;
     let readingDen = 1;
-    if (type === 'reading') {
+    if (type !== 'video') {
         // Sin ninguna frecuencia (ni en la categoría ni en los períodos), como antes: sin cálculo.
         if (!catFreq && !(history || []).some(h => h.frequency)) return null;
         readingDen = [...readingDaysByN.keys()].reduce((acc, n) => lcm(acc, n), 1);
@@ -189,8 +191,8 @@ export const calculateBacklog = (category, totalWatched = 0) => {
     // la frecuencia de siempre.
     const tomorrow = new Date(now);
     tomorrow.setDate(tomorrow.getDate() + 1);
-    const freqHoy = type === 'reading' ? Number(getFrequencyForDate(now, category)) || 0 : 0;
-    const freqManana = type === 'reading' ? Number(getFrequencyForDate(tomorrow, category)) || 0 : 0;
+    const freqHoy = type !== 'video' ? Number(getFrequencyForDate(now, category)) || 0 : 0;
+    const freqManana = type !== 'video' ? Number(getFrequencyForDate(tomorrow, category)) || 0 : 0;
     const walkAtraso = type === 'video' || freqHoy > 0;
     const walkAdelanto = type === 'video' || freqManana > 0;
 
@@ -265,20 +267,21 @@ export const calculateBacklog = (category, totalWatched = 0) => {
     // cycles. 7.4b: expressed in units of the N of the period (today for atraso, tomorrow for
     // adelanto) over the EXACT target fraction; with a single period N it is the same formula as
     // before: (validDays/N − watched) × N = validDays − watched × N.
-    if (type === 'reading' && !walkAtraso && freqHoy < 0 && backlogItems > 0) {
+    if (type !== 'video' && !walkAtraso && freqHoy < 0 && backlogItems > 0) {
         const N = Math.abs(freqHoy);
         daysAtraso = Math.ceil(((readingNum - totalWatched * readingDen) * N) / readingDen);
         if (daysAtraso < 0) daysAtraso = 0;
     }
-    if (type === 'reading' && !walkAdelanto && freqManana < 0 && adelantoItems > 0) {
+    if (type !== 'video' && !walkAdelanto && freqManana < 0 && adelantoItems > 0) {
         // Example: totalWatched=2, N=3. Total capacity = 6 days. If validDaysPassed=4, then 2 days ahead.
         const N = Math.abs(freqManana);
         adelantoDays = Math.ceil(((totalWatched * readingDen - readingNum) * N) / readingDen);
         if (adelantoDays < 0) adelantoDays = 0;
     }
 
-    // Fase 7.7a1: en lectura la unidad es siempre el capítulo (ya no hay tomos).
-    const unitLabel = type === 'video' ? 'Caps' : 'Capítulos';
+    // Fase 7.7a1: en lectura la unidad es siempre el capítulo (ya no hay tomos). 7.7b1 (P11): en
+    // películas, «Películas».
+    const unitLabel = type === 'video' ? 'Caps' : type === 'movie' ? 'Películas' : 'Capítulos';
     
     return {
         diffDays: Math.ceil(daysAtraso),

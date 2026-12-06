@@ -9,7 +9,7 @@ Origen: respuestas del usuario del 2026-11-17 y resultados de la 7.2 (commit `d5
 ## Alcance y datos
 - [OK] Datos existentes de entretenimiento en producción (1 categoría de video, 1 serie, 1 temporada y 11 filas en `watch_history`): el usuario los borra desde la app (borrado lógico) y el rediseño no los migra. Sus tombstones quedan en el celular y en Poguis, igual que los de la 6.8. Las migraciones nuevas tienen que tolerar tombstones.
 - [OK] No hay datos de lectura. `backlog` solo tiene los 4 tombstones de prueba.
-- [REEMPLAZADA por O14 (7.7b), 2026-11-23] ~~Películas no se conectan con nada; siguen manuales en Pendiente.~~ Así funciona la app hasta la 7.7b, que agrega una sola categoría de Películas con ritmo (ver O14 en Observaciones).
+- [REEMPLAZADA por O14 (7.7b), 2026-11-23] ~~Películas no se conectan con nada; siguen manuales en Pendiente.~~ Así funciona la app hasta la 7.7b, que agrega una sola categoría de Películas con ritmo (ver O14 en Observaciones). **Aplicada en la 7.7b1** (Decisiones de la 7.7b), pendiente de verificación en Registro Dev.
 - [OK] Se conectan: serie/anime de Pendiente ↔ categorías de video; lectura de Pendiente ↔ categorías de lectura.
 
 ## Pendiente ↔ Series/Lectura
@@ -17,7 +17,7 @@ Origen: respuestas del usuario del 2026-11-17 y resultados de la 7.2 (commit `d5
   - creado en Pendiente (estado Pendiente);
   - creado desde Series/Lectura → se crea también en Pendiente, ya vinculado y como Mirando.
 - [OK] Al crear una serie/lectura en una categoría: elegir una existente de Pendiente (solo las que están en estado Pendiente y del tipo que corresponde) o crear una nueva. El selector muestra el título, el año de emisión y la fecha de registro, con orden alternable (año, registro, nombre).
-- [OK] En Pendiente ya no se puede pasar a Mirando a mano (serie, anime, lectura). El estado lo mueve Series/Lectura. Películas: igual que hoy.
+- [OK] En Pendiente ya no se puede pasar a Mirando a mano (serie, anime, lectura). El estado lo mueve Series/Lectura. Películas: igual que hoy (desde la 7.7b1, con una categoría de Películas viva tampoco se cambia a mano: D8 de la 7.7b).
 - [OK] Estado en Pendiente de un título vinculado:
   - Mirando mientras la serie está Nueva, Mirando, Pausado o En espera, con una etiqueta que muestra el estado detallado;
   - Terminado cuando la serie termina.
@@ -323,7 +323,9 @@ Lista viva. Cada observación se asigna a una subfase cuando se planifica; las d
   - Cada película muestra sus etiquetas (O11) y se puede filtrar por ellas.
   - Reemplaza la decisión de Alcance "Películas no se conectan con nada".
 
-  [PROPUESTA] (para el plan de la 7.7b)
+  **Aplicado en la 7.7b1** (D1–D11 y P1–P13, Decisiones de la 7.7b; pendiente de verificación en Registro Dev). La propuesta original, conservada como historia:
+
+  [PROPUESTA, reemplazada por las Decisiones de la 7.7b] (para el plan de la 7.7b)
   - **Categoría:** de tipo Películas, sin límite. Contiene sola todas las películas en estado Pendiente, con los filtros de Pendiente.
   - **Ritmo:** "N películas por semana" (lunes a domingo) o "N por día". El atraso se calcula por semanas cerradas, y aparte se muestra "esta semana: X de N". Con pausas e historial de ritmo.
   - **Estados:** "Empezar" la pasa a Mirando (puede haber varias a la vez). "Vista" la pasa a Terminado y cuenta para el ritmo; también se puede marcar directamente.
@@ -571,6 +573,37 @@ Diagnóstico de B4 afinado por el usuario: las limpiezas que no terminaron (tras
 - Textos nuevos: «Capítulos seguidos de cada obra», «1 = alterna de a un capítulo por obra.», «Los capítulos seguidos deben ser un número entero de 1 a 99.» (orden de errores: nombre → límite → ritmo → días → bloque), «Bloque: {K} cap.», «Leer completa (sin alternar)», «Completa».
 - Pruebas: `scripts/probar-fase7-7a2.mjs` (tablas a mano T1–T14, 46 OK) y los cambios declarados de suites (esquema, versión, valores base de los arneses y las estáticas que pasan a comparar commits).
 
+## Decisiones de la 7.7b [OK] (2026-12-03; plan de la 7.7b1 aprobado con 7 ajustes y P1–P13; **aplicadas en la 7.7b1, app 1.4.15 / vc 29, con la migración local 11 y la 10 de Supabase; pendientes de verificación en Registro Dev**)
+O14 (arriba, Observaciones) queda **aplicado en la 7.7b1**: una sola categoría de Películas, con ritmo; cada película muestra sus etiquetas y se puede filtrar por ellas. Reemplaza la regla de Alcance «Películas no se conectan con nada».
+- **D1.** La 7.7b son dos subfases: 7.7b1 (esta: categoría, lista, Empezar / Vista, historial y ritmo «N por día») y 7.7b2 (el ritmo «N por semana», con atraso por semanas cerradas y «Esta semana: X de N», con su propia migración).
+- **D2.** La categoría la crea el usuario desde «+» en Mis listas. El tipo «Películas» solo se ofrece si no existe una categoría de Películas viva (`categoryTypeOptions`; el repositorio también rechaza una segunda: «Ya hay una categoría de Películas»).
+- **D3.** La categoría contiene TODAS las películas de Pendiente, sin agregarlas una a una. Se agregan desde Pendiente o con «Nueva película» dentro de la categoría, que crea el título en Pendiente (título, año, etiquetas). Las pestañas Pendientes / Viendo / Vistas son el estado del título.
+- **D4.** Las películas que ya estaban en Terminado antes de crear la categoría no cuentan para el ritmo (no tienen historial): se ven en «Vistas» con «Vista antes de la categoría» en lugar de la fecha.
+- **D5.** Por dentro, cada película empezada o vista crea una serie vinculada de 1 unidad en la categoría de Películas: `series.backlog_id` = la película, `name` = el título (D4 de la 7.5), una fila de `seasons` (`season_number` 1, `episode_count` 1), puntero e inicio 1·1, `total_seasons` 1. «Vista» = una fila de `watch_history` (P1). Se reutilizan el vínculo, el punto único de escritura, el historial como conteo, `undo.ts` y el ritmo.
+- **D6.** «Empezar» → serie y película en Mirando (varias a la vez, sin límite: `series_count` NULL). «Vista» → una fila de historial, serie y película en Terminado, en UNA transacción, sin la hoja En espera / Terminado. «Vista» también desde Pendientes: crea la serie y la marca en la misma transacción.
+- **D7.** Deshacer: el aviso «Vista: {título}» con «Deshacer» (6 s), exacto y con revalidación (7.6c). Desde Viendo vuelve a Mirando; marcada directo desde Pendientes vuelve a Pendiente y la serie creada (con su historial) se borra lógicamente. Desde «Vistas», «Desmarcar» (con confirmación) la devuelve a Pendiente en la misma transacción. La reconciliación no revierte nada de esto.
+- **D8.** Con una categoría de Películas viva, en Pendiente el estado de una película no se cambia a mano: hoja «Vinculado» con «El estado lo cambia la categoría Películas.» (columna calculada `movies_category_alive` en las filas de Pendiente; el repositorio también lo valida). Sin categoría, como antes (D6 de la 7.5).
+- **D9.** Pantalla `src/screens/PeliculasScreen.js` (`App.js`, `MOVIES_DETAIL`): sección «🎞️ Películas» en Mis listas; pestañas Pendientes / Viendo / Vistas con la búsqueda, las etiquetas, el año y el orden de Pendiente (`backlogList.ts`, `PaginadorEstados`, `BuscarPendiente`, `FiltrosPendienteHoja`); las Vistas con la fecha de su historial; filas con el título completo, año y etiquetas en 1 línea y «Empezar» / «Vista» / «Desmarcar» según la pestaña; cabecera con atraso / adelanto en «Películas»; sin Registro de cola ni grilla.
+- **D10.** «Ver otra vez» queda FUERA de la 7.7b (anotado para después).
+- **D11.** Ritmo: solo «N por día» (dígitos, 1 a 999), con días activos obligatorios; se guarda como en lectura (`frequency` +N, historial desde mañana, R10 / R11); la meta sigue la rama de lectura de `calculateBacklog` con la unidad «Películas»; sin límite ni K. Errores en orden nombre → ritmo → días. Badge «{N} pelíc./día» («Sin ritmo» con 0 o NULL).
+- **P1.** El historial de una película va en `watch_history` (las mutaciones usan siempre el tipo de video, `MOVIE_KIND = 'watch'`).
+- **P2 (corregida por el ajuste 1).** Una película en Mirando sin serie (puesta a mano antes de la categoría) sale en Viendo; «Vista» crea la serie en Mirando y la marca vista en la misma transacción (serie y título en Terminado). Su «Deshacer» la devuelve a serie Mirando y título Mirando (el `undoMarkWatched` normal), nunca a Pendiente.
+- **P3.** Las vistas de D4 también se pueden desmarcar (vuelven a Pendiente; solo cambia el título).
+- **P4.** Con dos categorías de Películas (creadas sin red en dos dispositivos; el servidor no lo restringe), la vigente es la viva más antigua (`created_at`, y el `id` si empatan); las demás salen en Mis listas con «Hay más de una categoría de Películas. Usa la más antigua y borra esta.», sin acciones: solo se pueden borrar.
+- **P5 (con el ajuste 2).** Borrar una categoría de Películas (también una duplicada): se borran sus series y su historial, y el estado de cada título afectado se recalcula con la regla general: si le queda una serie viva en otra categoría, la sigue; si no, Mirando → Pendiente y Terminado se queda. Nunca se manda a Pendiente un título con serie viva. Texto: «Las películas que estás viendo vuelven a Pendiente; las vistas quedan en Terminado. Se borra el historial de la categoría.». Es una excepción a D5 de la 7.5 solo para películas (cambio declarado).
+- **P6.** El tipo Películas no se puede cambiar al editar (ni de Películas a otro ni al revés).
+- **P7. Límite aceptado:** si otro dispositivo sube una versión vieja del título en Terminado después de un «Desmarcar», el título queda en Terminado (gana la última escritura y la reconciliación no lo toca).
+- **P8.** Sin límite ni K: `series_count` y `block_size` en NULL.
+- **P9.** D8 por la columna calculada, sin estado nuevo en la pantalla, validado también en el repositorio.
+- **P10.** «Nueva película» crea el título en Pendiente con título, año y etiquetas.
+- **P11.** La unidad es «Películas» y el badge «N pelíc./día».
+- **P12.** Sin deslizar en las filas de Películas (solo botones).
+- **P13.** La serie de una película se crea con `sort_order` MAX + 1 e `interleave_offset` 0 (no hay cola).
+- **Ajuste 3 (inventario de `type`):** las condiciones `=== 'reading'` de `rhythm.ts`, `backlogUtils.js` y `entertainment.ts` pasan a `!== 'video'` (`usesFrequency` / `usesBlockSize`): lectura y video idénticos a `ca99b1c` (comprobado con semilla). La suite falla si vuelve a aparecer una comparación con `'reading'` en esos archivos.
+- **Ajuste 4:** la búsqueda de Películas reutiliza `BuscarPendiente` como ampliación declarada de la única excepción del teclado (DECISIONES.md, Interfaz).
+- **Ajustes 5 y 6:** la migración local 11 (DECISIONES.md, Datos locales).
+- Pruebas: `scripts/probar-fase7-7b1.mjs` (tablas a mano, 48 OK) y los cambios declarados de suites.
+
 ## Orden de trabajo [OK]
 Cada subfase con su plan, su aprobación y su ciclo completo. Si surge algo nuevo, se agrega.
 
@@ -597,7 +630,9 @@ Cada subfase con su plan, su aprobación y su ciclo completo. Si surge algo nuev
    - 9a. 7.7a1: lectura por capítulos sin tomos (D2, D3), ritmo en dos modos (O13, D4), más de 2000 capítulos (D5), límite único (D6) y la corrección C-f (P10). Sin esquema. **Cerrada en Registro Dev** (`a3cc3bb` y el commit de este cierre; APK dev 1.4.13 / vc 27); producción pendiente (regla del 2026-12-01: el APK de producción se hace cuando el usuario lo pida, con la última versión de Dev).
    - 9b. 7.7a2: bloque K y obra «completa» (O13, D7–D10, N1–N5), con la migración local 10 y la 9 de Supabase. **Cerrada en Registro Dev** (`76fbe97` y el commit de este cierre; APK dev 1.4.14 / vc 28); producción pendiente (con la migración 9 de Supabase, que va en Poguis justo antes del `install -r`).
    - Con la 7.7a2 queda **cerrada la Lectura (7.7a)**.
-10. 7.7b Películas con ritmo (O14). **Sigue.**
+10. 7.7b Películas con ritmo (O14), en dos subfases (D1, Decisiones de la 7.7b):
+   - 10a. 7.7b1: la categoría de Películas, Empezar / Vista / Deshacer / Desmarcar y el ritmo «N por día», con la migración local 11 y la 10 de Supabase. **Aplicada** (APK dev 1.4.15 / vc 29); pendiente de verificación en Registro Dev.
+   - 10b. 7.7b2: el ritmo «N por semana», con su migración. **Sigue.**
 11. 7.8 API, portadas y progreso con portada (I3).
 12. 7.9 Visualización del ritmo, "Hoy te toca" (I1) y fecha estimada de fin (I2).
 13. 7.10 Estadísticas de entretenimiento, rachas y mapa de calor (I4).

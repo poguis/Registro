@@ -404,10 +404,12 @@ seccion('4. Comprobación estática: punto único de escritura (series y status/
     const CON_STATUS = ['writeBacklogStatus', 'updateBacklogStatus'];
     // Corrección de la 7.5: quién puede llamar a las escrituras internas. El estado de un título
     // vinculado solo lo escribe writeBacklogStatus, y solo desde el reflejo, la liberación (D5) y la
-    // reconciliación; el borrado de filas de series solo desde las tres cascadas.
+    // reconciliación; el borrado de filas de series solo desde las tres cascadas. Cambio declarado de la
+    // 7.7b1 (D7 de la 7.7b): también desde el «Deshacer» de una Vista directa (undoMovieSeen) y desde
+    // «Desmarcar» (unmarkMovie), que borran la serie de 1 unidad de una película en su transacción.
     const LLAMADAS = {
         writeBacklogStatus: ['reflectLinkedBacklogStatus', 'releaseLinkedTitles', 'reconcileLinkedTitles'],
-        deleteSeriesRows: ['deleteSeriesCascade', 'deleteTitleCascade', 'deleteCategorySeries'],
+        deleteSeriesRows: ['deleteSeriesCascade', 'deleteTitleCascade', 'deleteCategorySeries', 'undoMovieSeen', 'unmarkMovie'],
     };
     const CON_TITLE = ['setLinkedBacklogTitle', 'updateBacklogItem'];
     // Devuelve las violaciones de un código fuente.

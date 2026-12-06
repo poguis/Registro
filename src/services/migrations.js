@@ -8,11 +8,16 @@ import { migration7 } from '../data/db/migration7';
 import { migration8 } from '../data/db/migration8';
 import { migration9 } from '../data/db/migration9';
 import { migration10 } from '../data/db/migration10';
+import { migration11 } from '../data/db/migration11';
 
 // Migraciones de esquema versionadas con PRAGMA user_version.
 // Reglas: cada migración corre en una transacción exclusiva y sube user_version
 // solo si termina bien. Nunca se renombra el archivo .db ni se borran datos (única
 // excepción autorizada: la migración 5 elimina las tablas legacy_*, con copia previa).
+// La migración 11 (Fase 7.7b1) reconstruye entertainment_categories con el procedimiento
+// oficial de SQLite (DROP de la tabla vieja tras copiar sus filas a la nueva, sin perder
+// ninguna): es la segunda excepción a «ninguna migración usa DROP TABLE», con las claves
+// foráneas apagadas en la conexión principal (`foreignKeysOff`, runWithForeignKeysOff).
 // Las migraciones con versión >= 2 exigen antes una copia física de la BD.
 
 // Línea base: las 16 tablas tal como las creaba db.js, en orden de dependencias.
@@ -286,9 +291,74 @@ export const MIGRATIONS = [
         requiresBackup: true,
         up: migration10,
     },
+    {
+        version: 11,
+        description: "Fase 7.7b1: tipo 'movie' en entertainment_categories (reconstrucción de la tabla con el procedimiento oficial de SQLite, claves foráneas apagadas); no modifica datos",
+        requiresBackup: true,
+        // Única migración que corre con PRAGMA foreign_keys = OFF en la conexión principal (ver
+        // runWithForeignKeysOff y src/data/db/migration11.ts).
+        foreignKeysOff: true,
+        up: migration11,
+    },
 ];
 
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
+
+const foreignKeysValue = async (db) => {
+    const row = await db.getFirstAsync('PRAGMA foreign_keys');
+    return row ? Number(row.foreign_keys) : null;
+};
+
+// Fase 7.7b1 (migración 11, procedimiento oficial de SQLite para reconstruir una tabla): SOLO para las
+// entradas con `foreignKeysOff`. PRAGMA foreign_keys no tiene efecto dentro de una transacción y, en el
+// celular, withExclusiveTransactionAsync abre OTRA conexión; por eso corre en la conexión principal
+// `db` (la copia pre-migración ya está hecha):
+//   1. PRAGMA foreign_keys = OFF y comprobar que lee 0 (si no, aborta sin tocar nada);
+//   2. BEGIN EXCLUSIVE; up(db); PRAGMA user_version; COMMIT (ROLLBACK si algo falla);
+//   3. en un finally, SIEMPRE: PRAGMA foreign_keys = ON y comprobar que lee 1;
+//   4. tras el COMMIT y con las FK encendidas, PRAGMA foreign_key_check otra vez (debe estar vacío).
+// No hay otras conexiones de la app: corre dentro de init(), antes de cualquier escritura.
+async function runWithForeignKeysOff(db, migration, log, ctx) {
+    let original = null;
+    let committed = false;
+    try {
+        await db.execAsync('PRAGMA foreign_keys = OFF');
+        if ((await foreignKeysValue(db)) !== 0) {
+            throw new Error('PRAGMA foreign_keys no quedó en 0; no se modificó nada.');
+        }
+        await db.execAsync('BEGIN EXCLUSIVE');
+        try {
+            await migration.up(db, log, ctx);
+            await db.execAsync(`PRAGMA user_version = ${migration.version}`);
+            await db.execAsync('COMMIT');
+            committed = true;
+        } catch (error) {
+            try { await db.execAsync('ROLLBACK'); } catch (rollbackError) { log.push(`ROLLBACK falló: ${rollbackError.message}`); }
+            throw error;
+        }
+    } catch (error) {
+        original = error;
+    } finally {
+        let encendidas = false;
+        try {
+            await db.execAsync('PRAGMA foreign_keys = ON');
+            encendidas = (await foreignKeysValue(db)) === 1;
+        } catch (pragmaError) {
+            log.push(`PRAGMA foreign_keys = ON falló: ${pragmaError.message}`);
+        }
+        if (!encendidas) {
+            const extra = 'PRAGMA foreign_keys no volvió a 1';
+            original = original ? new Error(`${original.message} (${extra})`) : new Error(extra);
+        }
+    }
+    if (original) throw original;
+    log.push('foreign_keys = 1 tras la migración');
+    if (committed) {
+        const violaciones = await db.getAllAsync('PRAGMA foreign_key_check');
+        if (violaciones.length) throw new Error(`Tras confirmar la migración ${migration.version}, foreign_key_check con las claves foráneas encendidas dio ${violaciones.length} violación(es).`);
+        log.push('foreign_key_check con las FK encendidas: vacío');
+    }
+}
 
 // Ejecuta las migraciones pendientes sobre la conexión `db`.
 // `createPhysicalCopy(label)` es el respaldo obligatorio antes de las migraciones con
@@ -321,10 +391,14 @@ export async function runMigrations(db, { createPhysicalCopy, listDbFiles }) {
 
         const log = [];
         try {
-            await db.withExclusiveTransactionAsync(async (txn) => {
-                await migration.up(txn, log, { listDbFiles });
-                await txn.execAsync(`PRAGMA user_version = ${migration.version}`);
-            });
+            if (migration.foreignKeysOff) {
+                await runWithForeignKeysOff(db, migration, log, { listDbFiles });
+            } else {
+                await db.withExclusiveTransactionAsync(async (txn) => {
+                    await migration.up(txn, log, { listDbFiles });
+                    await txn.execAsync(`PRAGMA user_version = ${migration.version}`);
+                });
+            }
         } catch (error) {
             console.error(`[migraciones] Falló la migración ${migration.version} (${migration.description}). Pasos completados antes del error:`, log, error);
             throw new Error(`Falló la migración ${migration.version}: ${error.message}`);

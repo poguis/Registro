@@ -35,6 +35,9 @@ process.env.TZ = 'America/Guayaquil';
 const { createDevices, quiet } = await import('./lib/sync-devices.mjs');
 const L = await import('../src/entertainment/backlogList.ts');
 const link = await import('../src/entertainment/link.ts');
+// 7.7b1 (cambio declarado): handleUpdateStatus usa además isMovieStatusLocked y TEXTOS_PELICULAS (D8).
+const { TEXTOS_PELICULAS } = await import('../src/entertainment/peliculas.ts');
+const DEPS_D8 = { isMovieStatusLocked: link.isMovieStatusLocked, TEXTOS_PELICULAS };
 const M = await import('../src/hooks/memoriaPendiente.js');
 
 let fallas = 0, total = 0;
@@ -470,7 +473,7 @@ seccion('4. D6 sin cambios y formulario (P7)');
     const idS = await E.crear({ type: 'series', title: 'Serie suelta' });
     const fila = async (id) => { E.usar(); return E.db.db.getFirstAsync('SELECT status FROM backlog WHERE id = ?', [id]); };
     const A1 = crearAlert('Terminado');
-    const up1 = actual('handleUpdateStatus', { db: E.db, nextManualStatus: link.nextManualStatus, needsFinishConfirm: link.needsFinishConfirm, loadItems: () => {}, ...hojasDesdeAlert(A1.Alert) });
+    const up1 = actual('handleUpdateStatus', { ...DEPS_D8, db: E.db, nextManualStatus: link.nextManualStatus, needsFinishConfirm: link.needsFinishConfirm, loadItems: () => {}, ...hojasDesdeAlert(A1.Alert) });
     E.usar();
     await up1({ id: idS, type: 'series', status: 'Pendiente', title: 'Serie suelta' });
     tabla('D6: "Marcar como Terminado" (serie sin vínculo)', [
@@ -480,7 +483,7 @@ seccion('4. D6 sin cambios y formulario (P7)');
     // D6: vinculado → aviso "Vinculado" y no se escribe nada.
     const A2 = crearAlert();
     let escrituras = 0;
-    const up2 = actual('handleUpdateStatus', { db: { updateBacklogStatus: async () => { escrituras++; return { success: true }; } }, nextManualStatus: link.nextManualStatus, needsFinishConfirm: link.needsFinishConfirm, loadItems: () => {}, ...hojasDesdeAlert(A2.Alert) });
+    const up2 = actual('handleUpdateStatus', { ...DEPS_D8, db: { updateBacklogStatus: async () => { escrituras++; return { success: true }; } }, nextManualStatus: link.nextManualStatus, needsFinishConfirm: link.needsFinishConfirm, loadItems: () => {}, ...hojasDesdeAlert(A2.Alert) });
     await up2({ id: 'x', type: 'reading', status: 'Mirando', title: 'Obra', linked_series_id: 's1', linked_category_name: 'Cómics' });
     tabla('D6: título vinculado', [
         { caso: 'aviso "Vinculado" con su texto', esperado: { titulo: 'Vinculado', mensaje: 'El estado lo cambia la obra en «Cómics».', botones: [] }, obtenido: A2.registro[0] },

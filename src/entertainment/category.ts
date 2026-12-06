@@ -1,6 +1,11 @@
 // Validación pura del formulario de categoría (Fase 7.4a, O1). Sin React ni db: la pantalla
 // traduce el código de error a su texto.
 
+// Fase 7.7b1 (D2, D11, P4, P6): las reglas del formulario de categorías de Películas viven en
+// ./peliculas.ts; se reexportan aquí para la pantalla de categorías (y los arneses que inyectan este
+// módulo), como seriesDetail.ts reexporta resume.ts.
+export { validateMovieRhythm, textoDeRitmoPeliculas, movieRhythmBadge, categoryTypeOptions, isDuplicateMoviesCategory, TEXTOS_PELICULAS, MAX_DIGITOS_PELICULAS } from './peliculas';
+
 export type CategoryFormError = 'nombre' | 'limite';
 
 // El límite de series/obras activas es obligatorio, en video y en lectura: un entero ≥ 1.

@@ -741,7 +741,9 @@ seccion(`6. Migración local 10 sobre una BD v9 de la app 1.4.13 (${REF})`);
     const outboxV9 = (() => { const d = new DatabaseSync(v9b, { readOnly: true }); try { return d.prepare('SELECT COUNT(*) n FROM outbox').get().n; } finally { d.close(); } })();
     tabla('migración 10', [{
         caso: 'v9 con datos → v10',
-        esperado: { uv9: 9, falla: { abre: false, uv: 9, cat: null, per: null, serie: null }, migra: { uv: 10, cat: ['INTEGER', 0, null], per: ['INTEGER', 0, null], serie: ['INTEGER', 1, '0'] }, copia: ['pre-migracion-v10'], conteosIguales: true, valores: { cat: [null], per: [null], serie: [0] }, outboxSinCambios: true, latest: 10 },
+        // 7.7b1 (cambio declarado): al abrir también corre la migración 11 (copia pre-migracion-v11 y
+        // LATEST_VERSION 11); lo de la migración 10 no cambia.
+        esperado: { uv9: 9, falla: { abre: false, uv: 9, cat: null, per: null, serie: null }, migra: { uv: 11, cat: ['INTEGER', 0, null], per: ['INTEGER', 0, null], serie: ['INTEGER', 1, '0'] }, copia: ['pre-migracion-v10', 'pre-migracion-v11'], conteosIguales: true, valores: { cat: [null], per: [null], serie: [0] }, outboxSinCambios: true, latest: 11 },
         obtenido: { uv9, falla: { abre: abrio, ...estado(falla) }, migra: estado(migra), copia: copias, conteosIguales: !!p10 && Object.keys(p10.before).every((k) => p10.before[k] === p10.after[k]), valores, outboxSinCambios: outboxN === outboxV9, latest: LATEST_VERSION },
     }]);
     await dev.svc.db.closeAsync();
@@ -760,7 +762,8 @@ seccion(`6. Migración local 10 sobre una BD v9 de la app 1.4.13 (${REF})`);
         const meta = JSON.parse(readFileSync(bk.json.path, 'utf8')).meta;
         return { ok: res.status === 0 && /Respaldo válido/.test(res.stdout), uv: meta.userVersion };
     };
-    tabla('validar-respaldo', [{ caso: 'respaldos v9 y v10', esperado: [{ ok: true, uv: 9 }, { ok: true, uv: 10 }], obtenido: [await validar(v9b, 'v9'), await validar(migra2, 'v10')] }]);
+    // 7.7b1 (cambio declarado): la copia migrada queda en la versión vigente (11).
+    tabla('validar-respaldo', [{ caso: 'respaldos v9 y v9 migrada a la vigente', esperado: [{ ok: true, uv: 9 }, { ok: true, uv: 11 }], obtenido: [await validar(v9b, 'v9'), await validar(migra2, 'v10')] }]);
 }
 
 // =============================================================================================
@@ -779,8 +782,9 @@ seccion('7. Supabase: migración 9, privilegios, CHECK, verificar-fase7-7a2, ver
     const todasM = readdirSync('supabase/migrations').filter((x) => x.endsWith('.sql')).sort();
     const sqlMig = readFileSync(`supabase/migrations/${MIGRACION_NUEVA}`, 'utf8').replace(/--.*$/gm, '');
     const TABLAS3 = ['entertainment_categories', 'entertainment_quotas_history', 'series'];
-    check('la migración nueva es la última (9.ª); solo agrega (sin drop, delete, truncate, alter column, rename, filas ni objetos nuevos); begin/commit; revoke + grant S/I/U a authenticated en las 3 tablas',
-        todasM.at(-1) === MIGRACION_NUEVA && todasM.length === 9 && S.files.length === 8
+    // 7.7b1 (cambio declarado): ya no es la última; es la 9.ª de 10 (la 10.ª es la del tipo Películas).
+    check('la migración nueva es la 9.ª; solo agrega (sin drop, delete, truncate, alter column, rename, filas ni objetos nuevos); begin/commit; revoke + grant S/I/U a authenticated en las 3 tablas',
+        todasM[8] === MIGRACION_NUEVA && todasM.length >= 9 && S.files.length === todasM.length - 1
         && !/\b(drop|delete|truncate|alter\s+column|rename)\b/i.test(sqlMig) && !/\binsert\s+into\b/i.test(sqlMig) && !/\bupdate\s+public\./i.test(sqlMig) && !/\bcreate\b/i.test(sqlMig)
         && /\bbegin\b/i.test(sqlMig) && /\bcommit\b/i.test(sqlMig)
         && TABLAS3.every((t) => new RegExp(`revoke all on table public\\.${t} from anon, authenticated, public;`, 'i').test(sqlMig) && new RegExp(`grant select, insert, update on table public\\.${t} to authenticated;`, 'i').test(sqlMig))
@@ -1018,7 +1022,9 @@ seccion('10. Estáticas con controles negativos');
 seccion('11. Versión');
 {
     const app = JSON.parse(leer('app.json')).expo;
-    check('versión 1.4.14 / versionCode 28', app.version === '1.4.14' && app.android.versionCode === 28, `${app.version} / ${app.android.versionCode}`);
+    // 7.7b1 (cambio declarado): «al menos» 1.4.14 / 28.
+    const [ma, mi, pa] = app.version.split('.').map(Number);
+    check('versión al menos 1.4.14 / versionCode al menos 28', (ma > 1 || (ma === 1 && (mi > 4 || (mi === 4 && pa >= 14)))) && app.android.versionCode >= 28, `${app.version} / ${app.android.versionCode}`);
 }
 
 try { rmSync(WORK, { recursive: true, force: true }); } catch { /* conexiones abiertas en Windows */ }

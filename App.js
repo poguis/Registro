@@ -12,6 +12,7 @@ import SeriesDetailScreen from './src/screens/SeriesDetailScreen';
 import ReadingDetailScreen from './src/screens/ReadingDetailScreen';
 import ChapterRegistryScreen from './src/screens/ChapterRegistryScreen';
 import ReadingRegistryScreen from './src/screens/ReadingRegistryScreen';
+import PeliculasScreen from './src/screens/PeliculasScreen';
 import BacklogScreen from './src/screens/BacklogScreen';
 import StatisticsScreen from './src/screens/StatisticsScreen';
 import TrabajoScreen from './src/screens/TrabajoScreen';
@@ -363,6 +364,9 @@ Tus datos no se modificaron.`);
                     setSelectedCategory(category);
                     if (category.type === 'reading') {
                       handleNavigate('READING_DETAIL');
+                    } else if (category.type === 'movie') {
+                      // Fase 7.7b1 (D9): Películas tiene su propia pantalla, sin Registro ni grilla.
+                      handleNavigate('MOVIES_DETAIL');
                     } else {
                       handleNavigate('SERIES_DETAIL');
                     }
@@ -385,6 +389,14 @@ Tus datos no se modificaron.`);
                   category={selectedCategory}
                   onBack={handleBack}
                   onNavigateRegistry={() => handleNavigate('READING_REGISTRY')}
+                />
+              );
+            case 'MOVIES_DETAIL':
+              return (
+                <PeliculasScreen
+                  user={user}
+                  category={selectedCategory}
+                  onBack={handleBack}
                 />
               );
             case 'CHAPTER_REGISTRY':

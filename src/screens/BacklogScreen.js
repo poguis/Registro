@@ -9,6 +9,9 @@ import { useTheme, FONT, RADIUS } from '../contexts/ThemeContext';
 // Fase 7.5: vínculo con Series/Lectura (estado que mueve la serie, borrado en los dos lados) y
 // subtipo de lectura.
 import { nextManualStatus, needsFinishConfirm, isLinked, linkLabel, validateBacklogForm, SUBTYPE_LABELS } from '../entertainment/link';
+// Fase 7.7b1 (D8): el estado de una película lo cambia la categoría Películas.
+import { isMovieStatusLocked } from '../entertainment/link';
+import { TEXTOS_PELICULAS } from '../entertainment/peliculas';
 // Fase 7.5b1: etiquetas por sección (E6–E8). La franquicia ya no se muestra, no se filtra ni se escribe.
 import { parseTags, sortForDisplay, deleteTagText, tagKey, TAG_ERROR_TEXTS } from '../entertainment/tags';
 // Fase 7.5b2a (O12): la lista se arma en memoria (filtros, búsqueda, año, orden y las 4 páginas).
@@ -224,6 +227,8 @@ export default function BacklogScreen({ user, onBack }) {
     const handleUpdateStatus = async (item) => {
         const nextStatus = nextManualStatus(item);
         if (!nextStatus) {
+            // 7.7b1 (D8): con una categoría de Películas viva, el estado de una película lo cambia ella.
+            if (isMovieStatusLocked(item)) { informar('Vinculado', TEXTOS_PELICULAS.estadoBloqueado); return; }
             const quien = item.type === 'reading' ? 'la obra' : 'la serie';
             informar('Vinculado', `El estado lo cambia ${quien} en «${item.linked_category_name || 'su categoría'}».`);
             return;
@@ -250,7 +255,7 @@ export default function BacklogScreen({ user, onBack }) {
     // Fase 7.5: un título vinculado se borra con su serie (y su progreso); la confirmación lo dice.
     const handleDeleteItem = (item) => {
         const id = item.id;
-        const quien = item.type === 'reading' ? 'su obra' : 'su serie';
+        const quien = item.type === 'reading' ? 'su obra' : item.type === 'movie' ? 'su registro' : 'su serie';
         confirm({
             titulo: 'Eliminar',
             mensaje: isLinked(item)

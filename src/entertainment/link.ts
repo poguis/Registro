@@ -59,8 +59,9 @@ export function linkLabel(args: { seriesStatus: string | null | undefined; categ
     return cat ? `En ${cat}` : status;
 }
 
-// Tipos de Pendiente que se conectan con cada tipo de categoría: video ↔ serie y anime;
-// lectura ↔ lectura. Las películas no se conectan con nada.
+// Tipos de Pendiente que se conectan con cada tipo de categoría por el selector «De Pendiente»:
+// video ↔ serie y anime; lectura ↔ lectura. Las películas no pasan por el selector: desde la 7.7b1 se
+// vinculan solo a la categoría de Películas, que las contiene a todas (D3; series.ts, startMovie).
 export function compatibleBacklogTypes(categoryType: string): string[] {
     if (categoryType === 'video') return ['series', 'anime'];
     if (categoryType === 'reading') return ['reading'];
@@ -116,12 +117,19 @@ export function preselectKind(categoryType: string, kinds: string[], candidates:
     return (candidates || []).some((c) => c[campo] === mejor) ? mejor : 'Todos';
 }
 
+// Fase 7.7b1 (D8): con una categoría de Películas viva, el estado de una película no se cambia a mano
+// en Pendiente (lo mueve la categoría). Las filas de Pendiente traen `movies_category_alive`
+// (backlog.ts, LINKED). Sin categoría de Películas, todo sigue como antes.
+export const isMovieStatusLocked = (item: Row): boolean =>
+    !!item && item.type === 'movie' && Number(item.movies_category_alive || 0) > 0;
+
 // Estados que se pueden poner A MANO en Pendiente (D6):
-//   - película: los tres, como hoy;
+//   - película: los tres, como hoy (con una categoría de Películas viva, ninguno: D8 de la 7.7b1);
 //   - título vinculado: ninguno (el estado lo mueve la serie);
 //   - serie, anime o lectura sin vínculo: Pendiente o Terminado (visto fuera de la app), nunca Mirando.
 export function allowedManualStatuses(item: Row): string[] {
     if (!item) return [];
+    if (isMovieStatusLocked(item)) return [];
     if (item.type === 'movie') return [...BACKLOG_STATUSES];
     if (isLinked(item)) return [];
     return ['Pendiente', 'Terminado'];
@@ -132,6 +140,7 @@ export function allowedManualStatuses(item: Row): string[] {
 // vinculado → null (la pantalla avisa que lo mueve la serie).
 export function nextManualStatus(item: Row): string | null {
     if (!item) return null;
+    if (isMovieStatusLocked(item)) return null;
     if (item.type === 'movie') {
         const order = [...BACKLOG_STATUSES] as string[];
         const i = order.indexOf(item.status);

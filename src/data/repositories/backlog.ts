@@ -1,7 +1,7 @@
 import { getConnection, type Row } from '../db/connection';
 import { insertRow, updateRow } from './rows';
 import { deleteTitleCascade, setLinkedSeriesName } from './series';
-import { allowedManualStatuses, checkSubtype, compatibleBacklogTypes, selectorCandidates } from '../../entertainment/link';
+import { allowedManualStatuses, checkSubtype, compatibleBacklogTypes, isMovieStatusLocked, selectorCandidates } from '../../entertainment/link';
 import { filterByTags, type TagFilter } from '../../entertainment/tags';
 import { ensureTagsForTitle } from './tags';
 
@@ -18,11 +18,14 @@ import { ensureTagsForTitle } from './tags';
 const db = () => getConnection();
 
 // Serie viva vinculada (la más reciente si hubiera dos): id, estado y nombre de su categoría.
+// Fase 7.7b1 (D8, P9): movies_category_alive = 1 si el usuario tiene una categoría de Películas viva
+// (con ella, el estado de una película no se cambia a mano: link.isMovieStatusLocked).
 const LINKED = (alias: string) => `
     (SELECT s.id FROM series s WHERE s.backlog_id = ${alias}.id AND s.deleted_at IS NULL ORDER BY s.updated_at DESC, s.id LIMIT 1) AS linked_series_id,
     (SELECT s.status FROM series s WHERE s.backlog_id = ${alias}.id AND s.deleted_at IS NULL ORDER BY s.updated_at DESC, s.id LIMIT 1) AS linked_series_status,
     (SELECT c.name FROM series s JOIN entertainment_categories c ON c.id = s.category_id
-      WHERE s.backlog_id = ${alias}.id AND s.deleted_at IS NULL ORDER BY s.updated_at DESC, s.id LIMIT 1) AS linked_category_name`;
+      WHERE s.backlog_id = ${alias}.id AND s.deleted_at IS NULL ORDER BY s.updated_at DESC, s.id LIMIT 1) AS linked_category_name,
+    EXISTS (SELECT 1 FROM entertainment_categories mc WHERE mc.user_id = ${alias}.user_id AND mc.type = 'movie' AND mc.deleted_at IS NULL) AS movies_category_alive`;
 
 const LINKED_B = LINKED('b');
 
@@ -128,6 +131,22 @@ export async function getBacklogCandidates(userId: string, categoryType: string)
     return selectorCandidates(rows, categoryType);
 }
 
+// Fase 7.7b1 (D3, D9): TODAS las películas vivas del usuario para la categoría de Películas, con su
+// serie en esa categoría (movie_series_id) y la fecha de su vista (seen_at = la fila viva más reciente
+// de watch_history de esa serie, epoch ms; NULL = sin fila: Terminado de antes de la categoría, D4).
+// Las pestañas, filtros y orden los arma src/entertainment/peliculas.ts.
+export async function getMoviesForCategory(userId: string, categoryId: string): Promise<Row[]> {
+    return db().getAllAsync<Row>(
+        `SELECT b.*, ${LINKED_B},
+                (SELECT s.id FROM series s WHERE s.backlog_id = b.id AND s.category_id = ? AND s.deleted_at IS NULL
+                  ORDER BY s.created_at ASC, s.id ASC LIMIT 1) AS movie_series_id,
+                (SELECT MAX(wh.watched_at) FROM watch_history wh JOIN series s ON s.id = wh.series_id
+                  WHERE s.backlog_id = b.id AND s.category_id = ? AND s.deleted_at IS NULL AND wh.deleted_at IS NULL) AS seen_at
+         FROM backlog b WHERE b.user_id = ? AND b.type = 'movie' AND b.deleted_at IS NULL ORDER BY b.created_at DESC`,
+        [categoryId, categoryId, userId]
+    );
+}
+
 // Estado a mano (D6): película, los tres; sin vínculo (serie, anime, lectura), Pendiente o
 // Terminado; vinculado, ninguno (lo mueve la serie).
 export async function updateBacklogStatus(id: string, status: string): Promise<void> {
@@ -135,9 +154,11 @@ export async function updateBacklogStatus(id: string, status: string): Promise<v
     const item = await getItemWithLink(id);
     if (!item) return;
     if (!allowedManualStatuses(item).includes(status)) {
-        throw new Error(item.linked_series_id
-            ? 'El estado de un título vinculado lo cambia su serie'
-            : `Estado no permitido a mano para este título: ${status}`);
+        throw new Error(isMovieStatusLocked(item)
+            ? 'El estado de una película lo cambia la categoría Películas'
+            : item.linked_series_id
+                ? 'El estado de un título vinculado lo cambia su serie'
+                : `Estado no permitido a mano para este título: ${status}`);
     }
     await updateRow('backlog', id, { status });
 }

@@ -274,6 +274,26 @@ const childCount = ['series', 'entertainment_pauses', 'entertainment_quotas_hist
 await op('deleteEntertainmentCategory (cascada lógica a todas las hijas)', () => svc.deleteEntertainmentCategory(newCat.id));
 check(`la cascada de categoría encola la categoría + sus ${childCount} hijas`,
     outboxSince(0).filter((k) => k.endsWith(newCat.id)).length >= 1 && childCount === 5);
+// Fase 7.7b1 — Películas (cambio declarado): Empezar, Vista, Deshacer y Desmarcar, cada una en UNA
+// transacción (filas cambiadas = entradas de outbox; con DEV_FAIL_TX, nada).
+const catPel = await op('addEntertainmentCategory (Películas, migración 11)', () => svc.addEntertainmentCategory(user, { name: 'Películas', type: 'movie', startDate: '2026-01-01', daysOfWeek: { Friday: 1 }, frequency: 1, seriesCount: null, description: null }));
+await op('addBacklogItem (película)', () => svc.addBacklogItem(user, { type: 'movie', title: 'Peli' }));
+const pel = firstOf("SELECT id FROM backlog WHERE user_id = ? AND type = 'movie' AND title = 'Peli' AND deleted_at IS NULL", user);
+await opFails('startMovie', () => svc.startMovie(pel.id, catPel.id));
+await op('startMovie (serie y temporada nuevas en Mirando; el título en Mirando)', () => svc.startMovie(pel.id, catPel.id));
+await opFails('markMovieSeen', () => svc.markMovieSeen(pel.id, catPel.id, T_REG + 1000));
+const vistaPel = await op('markMovieSeen (fila de watch_history; serie y título en Terminado)', () => svc.markMovieSeen(pel.id, catPel.id, T_REG + 1000));
+await opFails('undoMovieSeen', () => svc.undoMovieSeen(vistaPel.undo));
+await op('undoMovieSeen (borra la fila; serie y título vuelven a Mirando)', () => svc.undoMovieSeen(vistaPel.undo));
+check('undoMovieSeen: la película queda en Mirando con su serie viva',
+    firstOf('SELECT status FROM backlog WHERE id = ?', pel.id).status === 'Mirando'
+    && firstOf("SELECT COUNT(*) n FROM series WHERE backlog_id = ? AND status = 'Mirando' AND deleted_at IS NULL", pel.id).n === 1);
+await quiet(() => svc.markMovieSeen(pel.id, catPel.id, T_REG + 2000));
+await opFails('unmarkMovie', () => svc.unmarkMovie(pel.id, catPel.id));
+await op('unmarkMovie (serie, temporada e historial borrados; el título a Pendiente)', () => svc.unmarkMovie(pel.id, catPel.id));
+check('unmarkMovie: el título vuelve a Pendiente y no le queda serie viva',
+    firstOf('SELECT status FROM backlog WHERE id = ?', pel.id).status === 'Pendiente'
+    && firstOf('SELECT COUNT(*) n FROM series WHERE backlog_id = ? AND deleted_at IS NULL', pel.id).n === 0);
 // createLinkedUser al final (cambia la cantidad de cuentas; reemplaza a registerUser desde la Fase 3)
 const newUid = randomUUID();
 await opFails('createLinkedUser', () => svc.createLinkedUser(newUid, 'nueva@ejemplo.test'));
