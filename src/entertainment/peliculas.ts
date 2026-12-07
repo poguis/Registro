@@ -66,14 +66,15 @@ export function movieRhythmBadge(frequency: any): string {
     return f > 0 ? `${f} pelíc./día` : 'Sin ritmo';
 }
 
-// Acción de la fila según la pestaña (el estado del título).
+// Acciones de la fila según la pestaña (el estado del título). Corrección de la 7.7b1 (D6 completa):
+// en Pendientes, «Empezar» y «Vista» (directo); en Viendo, «Vista»; en Vistas, «Desmarcar».
 export type MovieAction = 'empezar' | 'vista' | 'desmarcar';
-export function movieAction(item: Row): MovieAction | null {
-    if (!item) return null;
-    if (item.status === 'Pendiente') return 'empezar';
-    if (item.status === 'Mirando') return 'vista';
-    if (item.status === 'Terminado') return 'desmarcar';
-    return null;
+export function movieActions(item: Row): MovieAction[] {
+    if (!item) return [];
+    if (item.status === 'Pendiente') return ['empezar', 'vista'];
+    if (item.status === 'Mirando') return ['vista'];
+    if (item.status === 'Terminado') return ['desmarcar'];
+    return [];
 }
 
 // Las 3 páginas (Pendientes / Viendo / Vistas) con los filtros de Pendiente (etiquetas, año,

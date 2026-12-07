@@ -13,7 +13,7 @@ import { availableYears, activeFilterCount, emptyText, normalizeSearch, DEFAULT_
 // claude/DISENO-ENTRETENIMIENTO.md (Decisiones de la 7.7b). Reglas puras en src/entertainment/peliculas.ts;
 // las escrituras van por la fachada (startMovie / markMovieSeen / undoMovieSeen / unmarkMovie), cada una
 // en UNA transacción.
-import { MOVIE_TABS, moviePages, movieAction, seenLabel, isDuplicateMoviesCategory, TEXTOS_PELICULAS } from '../entertainment/peliculas';
+import { MOVIE_TABS, moviePages, movieActions, seenLabel, isDuplicateMoviesCategory, TEXTOS_PELICULAS } from '../entertainment/peliculas';
 import EtiquetasCampo from '../components/EtiquetasCampo';
 import FiltrosPendienteHoja from '../components/FiltrosPendienteHoja';
 import PaginadorEstados from '../components/PaginadorEstados';
@@ -117,17 +117,18 @@ export default function PeliculasScreen({ user, category, onBack }) {
         }
     };
 
-    // «Empezar»: la película pasa a Viendo (serie en Mirando, sin límite: P8).
+    // «Empezar»: la película pasa a Viendo (serie en Mirando, sin límite: P8). Las tres acciones pasan el
+    // estado que se mostró (`esperado`, corrección de la 7.7b1): con una lista vieja no escriben nada.
     const handleEmpezar = (item) => conGuarda(async () => {
-        const res = await db.startMovie(item.id, category.id);
+        const res = await db.startMovie(item.id, category.id, item.status);
         if (!res.success) { informar('No disponible', TEXTOS_PELICULAS.noDisponible); }
         await loadItems();
     });
 
-    // «Vista» (D7): una fila de historial en UNA transacción; desde Viendo o directo (P2). El aviso
-    // trae «Deshacer» (~6 s); uno nuevo reemplaza al anterior.
+    // «Vista» (D7): una fila de historial en UNA transacción; desde Viendo (P2) o directo desde
+    // Pendientes (D6). El aviso trae «Deshacer» (~6 s); uno nuevo reemplaza al anterior.
     const handleVista = (item) => conGuarda(async () => {
-        const res = await db.markMovieSeen(item.id, category.id);
+        const res = await db.markMovieSeen(item.id, category.id, Date.now(), item.status);
         if (!res.success || !res.undo) { informar('No disponible', TEXTOS_PELICULAS.noDisponible); await loadItems(); return; }
         await loadItems();
         const undo = res.undo;
@@ -166,7 +167,7 @@ export default function PeliculasScreen({ user, category, onBack }) {
             ],
         });
         if (clave !== 'desmarcar') return;
-        const res = await db.unmarkMovie(item.id, category.id);
+        const res = await db.unmarkMovie(item.id, category.id, item.status);
         if (!res.success) informar('No disponible', TEXTOS_PELICULAS.noDisponible);
         await loadItems();
     });
@@ -190,8 +191,10 @@ export default function PeliculasScreen({ user, category, onBack }) {
     const textoAccion = { empezar: 'Empezar', vista: 'Vista', desmarcar: 'Desmarcar' };
     const onAccion = { empezar: handleEmpezar, vista: handleVista, desmarcar: handleDesmarcar };
 
+    // D6 completa (corrección de la 7.7b1): en Pendientes, «Empezar» y «Vista» apiladas; la primera con
+    // el acento y las demás (y «Desmarcar») con el estilo secundario.
     const renderItem = ({ item }) => {
-        const accion = duplicada ? null : movieAction(item);
+        const acciones = duplicada ? [] : movieActions(item);
         const etiquetas = parseTags(item.tags);
         return (
             <View style={[styles.itemCard, { backgroundColor: theme.surface, borderColor: theme.line }]}>
@@ -210,18 +213,26 @@ export default function PeliculasScreen({ user, category, onBack }) {
                             </Text>
                         )}
                     </View>
-                    {accion && (
-                        <TouchableOpacity
-                            accessibilityRole="button"
-                            style={[styles.actionBtn, accion === 'desmarcar'
-                                ? { backgroundColor: theme.raised, borderColor: theme.lineStrong }
-                                : { backgroundColor: theme.accent, borderColor: theme.accent }]}
-                            onPress={() => onAccion[accion](item)}
-                        >
-                            <Text style={[styles.actionText, { color: accion === 'desmarcar' ? theme.ink : theme.onAccent }]} numberOfLines={1}>
-                                {textoAccion[accion]}
-                            </Text>
-                        </TouchableOpacity>
+                    {acciones.length > 0 && (
+                        <View style={styles.actions}>
+                            {acciones.map((accion, i) => {
+                                const secundaria = accion === 'desmarcar' || i > 0;
+                                return (
+                                    <TouchableOpacity
+                                        key={accion}
+                                        accessibilityRole="button"
+                                        style={[styles.actionBtn, secundaria
+                                            ? { backgroundColor: theme.raised, borderColor: theme.lineStrong }
+                                            : { backgroundColor: theme.accent, borderColor: theme.accent }]}
+                                        onPress={() => onAccion[accion](item)}
+                                    >
+                                        <Text style={[styles.actionText, { color: secundaria ? theme.ink : theme.onAccent }]} numberOfLines={1}>
+                                            {textoAccion[accion]}
+                                        </Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </View>
                     )}
                 </View>
             </View>
@@ -436,6 +447,7 @@ const makeStyles = (t) => StyleSheet.create({
     cardText: { flex: 1, minWidth: 0 },
     itemTitle: { fontSize: 16, fontFamily: FONT.bold },
     itemMeta: { fontSize: 12, marginTop: 4 },
+    actions: { gap: 8, flexShrink: 0 },
     actionBtn: { minHeight: 44, minWidth: 96, paddingHorizontal: 14, borderRadius: RADIUS.sm, borderWidth: 1, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
     actionText: { fontSize: 14, fontFamily: FONT.bold },
     fab: {

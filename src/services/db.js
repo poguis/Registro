@@ -637,10 +637,12 @@ class DatabaseService {
     }
 
     // «Empezar»: serie y película en Mirando (sin límite).
-    async startMovie(backlogId, categoryId) {
+    // `esperado` (opcional, corrección de la 7.7b1): el estado que mostró la pantalla; si en la BD es
+    // otro, no escribe y devuelve el error. Sin él, como antes.
+    async startMovie(backlogId, categoryId, esperado = null) {
         if (!this.db) await this.init();
         try {
-            const id = await mutate(() => series.startMovie(backlogId, categoryId));
+            const id = await mutate(() => series.startMovie(backlogId, categoryId, esperado));
             return ok({ id });
         } catch (error) {
             return failed('Error starting movie:', error);
@@ -648,10 +650,10 @@ class DatabaseService {
     }
 
     // «Vista»: devuelve `undo`, la ficha de «Deshacer» (D7).
-    async markMovieSeen(backlogId, categoryId, timestamp = Date.now()) {
+    async markMovieSeen(backlogId, categoryId, timestamp = Date.now(), esperado = null) {
         if (!this.db) await this.init();
         try {
-            const undo = await mutate(() => series.markMovieSeen(backlogId, categoryId, timestamp));
+            const undo = await mutate(() => series.markMovieSeen(backlogId, categoryId, timestamp, esperado));
             return ok({ undo });
         } catch (error) {
             return failed('Error marking movie:', error);
@@ -670,10 +672,10 @@ class DatabaseService {
     }
 
     // «Desmarcar» desde Vistas: la película vuelve a Pendiente (su serie e historial se borran).
-    async unmarkMovie(backlogId, categoryId) {
+    async unmarkMovie(backlogId, categoryId, esperado = null) {
         if (!this.db) await this.init();
         try {
-            await mutate(() => series.unmarkMovie(backlogId, categoryId));
+            await mutate(() => series.unmarkMovie(backlogId, categoryId, esperado));
             return ok();
         } catch (error) {
             return failed('Error unmarking movie:', error);

@@ -25,6 +25,9 @@
 //   9. compatibilidad a (1.4.14 contra el servidor con la migración) y b (1.4.15 contra uno sin ella)
 //  10. estáticas con controles negativos (ajustes 3 y 5, pantallas)
 //  11. versión
+//  12. corrección (1.4.16, referencia 5e139b1): D12 (la reconciliación no toca películas sin categoría
+//      vigente y con ella solo cuentan las borradas de la vigente), la defensa `esperado` y D6 completa
+//      («Vista» también en Pendientes), con la sync real y las funciones reales de las pantallas
 //
 // Uso: node scripts/probar-fase7-7b1.mjs
 import { extraer, instanciar as instanciarPantalla } from './lib/extraer-pantalla.mjs'; // antes que test-hooks
@@ -160,7 +163,7 @@ seccion('1. Motor puro: P4, P6, D11, pestañas, D4, D8 y las reglas por tipo');
         { caso: 'un subtipo en los filtros no cuenta (se fuerza «Todos»)', esperado: { Pendientes: 2, Viendo: 1, Vistas: 2 }, obtenido: pel.moviePages(items, F({ subtype: 'manga' })).counts },
     ]);
     tabla('acción de cada fila y D4 / D9 (fecha de la vista)', [
-        { caso: 'movieAction Pendiente / Mirando / Terminado / null', esperado: ['empezar', 'vista', 'desmarcar', null], obtenido: [items[0], items[1], items[2], null].map(pel.movieAction) },
+        { caso: 'movieActions Pendiente / Mirando / Terminado / null (D6 completa: «Vista» también en Pendientes)', esperado: [['empezar', 'vista'], ['vista'], ['desmarcar'], []], obtenido: [items[0], items[1], items[2], null].map(pel.movieActions) },
         { caso: 'seenLabel con fecha / sin fila (D4) / 0', esperado: ['F:1700000000000', 'Vista antes de la categoría', 'Vista antes de la categoría'], obtenido: [{ seen_at: 1700000000000 }, { seen_at: null }, { seen_at: 0 }].map((x) => pel.seenLabel(x, (ms) => `F:${ms}`)) },
     ]);
     const m = (status, alive, linked = null) => ({ type: 'movie', status, movies_category_alive: alive, linked_series_id: linked });
@@ -992,7 +995,255 @@ seccion('10. Estáticas con controles negativos');
 seccion('11. Versión');
 {
     const app = JSON.parse(leer('app.json')).expo;
-    check('versión 1.4.15 / versionCode 29', app.version === '1.4.15' && app.android.versionCode === 29, `${app.version} / ${app.android.versionCode}`);
+    check('versión 1.4.16 / versionCode 30 (corrección de la 7.7b1)', app.version === '1.4.16' && app.android.versionCode === 30, `${app.version} / ${app.android.versionCode}`);
+}
+
+// =============================================================================================
+seccion('12. Corrección (1.4.16): D12 (la reconciliación y las películas), la defensa `esperado` y D6 completa');
+{
+    const REF_C = '5e139b1'; // app 1.4.15 (la 7.7b1 antes de la corrección)
+    const v5 = await cargarAppVieja(REF_C, WORK);
+    const CFG_V5 = { ...v5.config.DEFAULT_SYNC_CONFIG, enabled: true };
+    const urlV5 = (p) => pathToFileURL(`${WORK}/app-${REF_C}/${p}`).href;
+    const serieV5 = await import(urlV5('src/data/repositories/series.ts'));
+    const pelV5 = await import(urlV5('src/entertainment/peliculas.ts'));
+    const { reconcileLinkedTitles } = await import('../src/data/repositories/series.ts');
+    const { mutateFromSync } = await import('../src/data/db/connection.ts');
+    const F0 = { subtype: 'Todos', tags: { keys: [], none: false }, year: null, search: '' };
+    // La reconciliación actual y la de 5e139b1 sobre la MISMA BD (cada una con su conexión).
+    const reconciliar = async (E) => { E.usar(); return quiet(() => mutateFromSync(() => reconcileLinkedTitles(E.uid))); };
+    const reconciliarV5 = async (E) => { v5.conn.setConnection(E.dev.svc.db); return quiet(() => v5.conn.mutateFromSync(() => serieV5.reconcileLinkedTitles(E.uid))); };
+    const crudo = async (E, sql, a = []) => { E.usar(); await E.dev.svc.db.runAsync(sql, a); };
+    // El botón de estado REAL de Pendiente (handleUpdateStatus) sobre la fila como la lee Pendiente.
+    const pend = async (E, id) => E.uno(`SELECT b.*,
+            (SELECT COUNT(*) FROM entertainment_categories mc WHERE mc.user_id = b.user_id AND mc.type = 'movie' AND mc.deleted_at IS NULL) AS movies_category_alive,
+            (SELECT s.id FROM series s WHERE s.backlog_id = b.id AND s.deleted_at IS NULL LIMIT 1) AS linked_series_id
+        FROM backlog b WHERE b.id = ?`, [id]);
+    const tocar = async (E, id) => {
+        const H = hojas();
+        const fn = instanciar(extraer(BACKLOG, 'handleUpdateStatus'), { db: E.db, ...H, loadItems: noop });
+        const item = await pend(E, id);
+        await quiet(() => fn(item));
+        await pausa(3);
+        return (await E.uno('SELECT status FROM backlog WHERE id = ?', [id])).status;
+    };
+    // «Interestelar»: una película con UNA serie borrada en una categoría de Películas borrada (Vista
+    // directa y borrar la categoría: queda en Terminado por P5).
+    const conSerieBorrada = async (E, titulo) => {
+        const vieja = await E.catPel({ name: `Vieja ${titulo}` });
+        const id = await E.peli(titulo);
+        await pantalla(E, vieja).vista(await E.fila(vieja, id));
+        E.ok(await quiet(() => E.db.deleteEntertainmentCategory(vieja.id)), 'borrar la categoría vieja');
+        await pausa(3);
+        return id;
+    };
+    const seriesDe = async (E, id, cat = null) => E.uno(`SELECT COUNT(*) n, COALESCE(SUM(deleted_at IS NULL), 0) vivas, COALESCE(SUM(deleted_at IS NOT NULL), 0) borradas FROM series WHERE backlog_id = ?${cat ? ' AND category_id = ?' : ''}`, cat ? [id, cat] : [id]);
+    const vistasDe = async (E, id, cat = null) => E.uno(`SELECT COALESCE(SUM(w.deleted_at IS NULL), 0) vivas, COALESCE(SUM(w.deleted_at IS NOT NULL), 0) borradas FROM watch_history w JOIN series s ON s.id = w.series_id WHERE s.backlog_id = ?${cat ? ' AND s.category_id = ?' : ''}`, cat ? [id, cat] : [id]);
+
+    // --- a. Sin categoría de Películas: el estado manual sobrevive a un ciclo de sync completo.
+    const S = await servidor();
+    const uid = '00000000-0000-4000-8000-0000000077c1';
+    await nuevoUsuario(S, uid);
+    const A = await entorno(uid);
+    const inter = await conSerieBorrada(A, 'Interestelar');
+    const rot = [await tocar(A, inter), await tocar(A, inter)];
+    A.usar(); await quiet(() => engine.ensureInitialUpload(CFG));
+    const a1 = await quiet(() => engine.syncOnce(CFG, S.T));
+    const a2 = await quiet(() => engine.syncOnce(CFG, S.T));
+    const tA = (await A.estado(inter)).titulo;
+    const B = await entorno(uid);
+    B.usar(); await quiet(() => engine.ensureInitialUpload(CFG));
+    const b1 = await quiet(() => engine.syncOnce(CFG, S.T));
+    const b2 = await quiet(() => engine.syncOnce(CFG, S.T));
+    const tB = (await B.estado(inter)).titulo;
+    // A baja lo que subió B (sus categorías de dinero por defecto, fusionadas por clave natural) y un
+    // ciclo más ya no escribe nada.
+    A.usar(); const a3 = await quiet(() => engine.syncOnce(CFG, S.T));
+    const a3b = await quiet(() => engine.syncOnce(CFG, S.T));
+    // Control negativo: el mismo caso con el ciclo de sync de 5e139b1 lo devuelve a Pendiente.
+    const S0 = await servidor();
+    const uid0 = '00000000-0000-4000-8000-0000000077c2';
+    await nuevoUsuario(S0, uid0);
+    const C = await entorno(uid0);
+    const interC = await conSerieBorrada(C, 'Interestelar');
+    await tocar(C, interC); await tocar(C, interC);
+    C.usar(); await quiet(() => engine.ensureInitialUpload(CFG));
+    v5.conn.setConnection(C.dev.svc.db);
+    const c1 = await quiet(() => v5.engine.syncOnce(CFG_V5, S0.T));
+    tabla('a. Sin categoría de Películas: el estado manual de una película con series borradas sobrevive a la sync (D12 / D8)', [
+        { caso: 'Interestelar (1 serie borrada en una categoría borrada): Terminado → Pendiente → Mirando con el botón real de Pendiente', esperado: { rot: ['Pendiente', 'Mirando'], series: { n: 1, vivas: 0, borradas: 1 } }, obtenido: { rot, series: await seriesDe(A, inter) } },
+        { caso: 'A: ciclo completo (pull de series + reconciliación) → sigue en Mirando, 0 títulos reconciliados; el 2.º ciclo escribe 0', esperado: { s: 'ok', rec: 0, titulo: 'Mirando', z: [0, 0] }, obtenido: { s: a1.status, rec: a1.reconciledTitles, titulo: tA, z: [a2.remoteWrites, a2.localWrites] } },
+        { caso: 'B lo baja en Mirando y sus dos ciclos no lo revierten; los dos ciclos siguientes de A no reconcilian y el último escribe 0', esperado: { s: 'ok', rec: [0, 0, 0, 0], titulo: ['Mirando', 'Mirando'], z: [0, 0] }, obtenido: { s: b1.status, rec: [b1.reconciledTitles, b2.reconciledTitles, a3.reconciledTitles, a3b.reconciledTitles], titulo: [tB, (await A.estado(inter)).titulo], z: [a3b.remoteWrites, a3b.localWrites] } },
+        { caso: `control negativo: el ciclo de ${REF_C} lo reconcilia a Pendiente (el hallazgo 1)`, esperado: { rec: 1, titulo: 'Pendiente' }, obtenido: { rec: c1.reconciledTitles, titulo: (await C.estado(interC)).titulo } },
+    ]);
+
+    // --- b. Con una categoría vigente creada DESPUÉS: la serie borrada vieja no cuenta; P2 de punta a punta.
+    const ter = await A.catPel({ name: 'Películas ter' });
+    A.usar(); const a4 = await quiet(() => engine.syncOnce(CFG, S.T));
+    const tA4 = (await A.estado(inter)).titulo;
+    const enViendo = pel.moviePages((await A.db.getMoviesForCategory(uid, ter.id)).data, F0).pages.Viendo.map((x) => x.id).includes(inter);
+    const PA = pantalla(A, ter);
+    await PA.vista(await A.fila(ter, inter));
+    const tras1 = await A.estado(inter);
+    await PA.deshacer();
+    const tras2 = await A.estado(inter);
+    const enTer = await seriesDe(A, inter, ter.id);
+    const vistasTer = await vistasDe(A, inter, ter.id);
+    A.usar(); const a5 = await quiet(() => engine.syncOnce(CFG, S.T));
+    // Control negativo: en otra BD con el mismo caso, la reconciliación actual no escribe y la de 5e139b1 lo baja.
+    const Cb = await entorno();
+    const interCb = await conSerieBorrada(Cb, 'Interestelar');
+    await tocar(Cb, interCb); await tocar(Cb, interCb);
+    await Cb.catPel({ name: 'Películas ter' });
+    const recAct = await reconciliar(Cb);
+    const tCbAct = (await Cb.estado(interCb)).titulo;
+    const recV5 = await reconciliarV5(Cb);
+    tabla('b. Con una categoría vigente creada después: P2 de punta a punta (funciones reales de la pantalla)', [
+        { caso: 'la sync con la vigente no lo toca (la serie borrada es de una categoría vieja) y sale en Viendo', esperado: { rec: 0, titulo: 'Mirando', enViendo: true }, obtenido: { rec: a4.reconciledTitles, titulo: tA4, enViendo } },
+        { caso: '«Vista» desde Viendo: crea la serie y la marca (serie y título en Terminado)', esperado: { titulo: 'Terminado', series: ['Terminado'], vistas: 1 }, obtenido: tras1 },
+        { caso: 'su «Deshacer»: título Mirando con UNA serie viva en Mirando en la vigente, sin borradas ahí, y 1 fila de historial borrada', esperado: { estado: { titulo: 'Mirando', series: ['Mirando'], vistas: 0 }, enTer: { n: 1, vivas: 1, borradas: 0 }, vistas: { vivas: 0, borradas: 1 } }, obtenido: { estado: tras2, enTer, vistas: vistasTer } },
+        { caso: 'la sync siguiente no lo revierte', esperado: { rec: 0, titulo: 'Mirando' }, obtenido: { rec: a5.reconciledTitles, titulo: (await A.estado(inter)).titulo } },
+        { caso: `control negativo: la reconciliación actual no escribe; la de ${REF_C} lo baja a Pendiente`, esperado: { actual: [0, 'Mirando'], v5: [1, 'Pendiente'] }, obtenido: { actual: [recAct, tCbAct], v5: [recV5, (await Cb.estado(interCb)).titulo] } },
+    ]);
+
+    // --- c. D2 dentro de la vigente, P7 y la rama de vivas: igual que 5e139b1.
+    const E3 = await entorno();
+    const cat3 = await E3.catPel();
+    const P3 = pantalla(E3, cat3, ['Desmarcar']);
+    const t1 = await E3.peli('D2 desmarcada'), t2 = await E3.peli('P7 desmarcada'), t3 = await E3.peli('Viva desalineada');
+    for (const t of [t1, t2]) { await P3.empezar(await E3.fila(cat3, t)); await P3.vista(await E3.fila(cat3, t)); await P3.desmarcar(await E3.fila(cat3, t)); }
+    await P3.empezar(await E3.fila(cat3, t3));
+    // Lo que deja otro dispositivo que subió la fila vieja del título.
+    const desalinear = async () => {
+        await crudo(E3, "UPDATE backlog SET status = 'Mirando' WHERE id = ?", [t1]);
+        await crudo(E3, "UPDATE backlog SET status = 'Terminado' WHERE id = ?", [t2]);
+        await crudo(E3, "UPDATE backlog SET status = 'Pendiente' WHERE id = ?", [t3]);
+    };
+    const estados3 = async () => Promise.all([t1, t2, t3].map(async (t) => (await E3.estado(t)).titulo));
+    await desalinear();
+    const r3 = [await reconciliar(E3), await estados3()];
+    await desalinear();
+    const r3v5 = [await reconciliarV5(E3), await estados3()];
+    tabla('c. Con la vigente, la reconciliación de siempre (D2) e igual a 5e139b1', [
+        { caso: 'D2: Desmarcar aquí + título viejo en Mirando → Pendiente; P7: Terminado viejo → se queda; viva en Mirando con el título en Pendiente → Mirando', esperado: [2, ['Pendiente', 'Terminado', 'Mirando']], obtenido: r3 },
+        { caso: `${REF_C} sobre los mismos datos`, esperado: r3, obtenido: r3v5 },
+    ]);
+
+    // --- d. Lista vieja (`esperado`): una acción sobre un estado distinto del de la BD no escribe nada.
+    const E4 = await entorno();
+    const cat4 = await E4.catPel();
+    const P4 = pantalla(E4, cat4, ['Desmarcar']);
+    const y1 = await E4.peli('Vieja en Viendo'), y2 = await E4.peli('Vieja en Pendientes'), y3 = await E4.peli('Vieja en Vistas');
+    await P4.empezar(await E4.fila(cat4, y2));
+    const vieja4 = async (id, status) => ({ ...(await E4.fila(cat4, id)), status });
+    const intento = async (fn, item) => {
+        const m = await E4.marcaOutbox();
+        const n = P4.H.registro.length;
+        await fn(item);
+        const hoja = P4.H.registro.slice(n).find((x) => x.titulo === 'No disponible');
+        return { outbox: (await E4.outboxDesde(m)).filas, hoja: hoja ? hoja.mensaje : null, estado: await E4.estado(item.id) };
+    };
+    const d1 = await intento(P4.vista, await vieja4(y1, 'Mirando'));
+    const d2 = await intento(P4.empezar, await vieja4(y2, 'Pendiente'));
+    const d3 = await intento(P4.desmarcar, await vieja4(y3, 'Terminado'));
+    const sinEsperado = await quiet(() => E4.db.markMovieSeen(y1, cat4.id));
+    // Control negativo: la «Vista» de 5e139b1 sobre la lista vieja sale directa y su «Deshacer» borra la serie (pruebas3).
+    const y5 = await E4.peli('Vieja con 5e139b1');
+    const H5 = hojas();
+    const base5 = { db: E4.db, category: cat4, user: { id: E4.uid }, ...H5, actuando: { current: false }, deshaciendo: { current: false }, avisoRef: { current: null }, loadItems: async () => {} };
+    const conGuarda5 = instanciar(extraer(PEL, 'conGuarda', { commit: REF_C }), base5);
+    const deshacer5 = instanciar(extraer(PEL, 'deshacerVista', { commit: REF_C }), base5);
+    const vista5 = instanciar(extraer(PEL, 'handleVista', { commit: REF_C }), { ...base5, conGuarda: conGuarda5, deshacerVista: deshacer5 });
+    await quiet(async () => vista5(await vieja4(y5, 'Mirando')));
+    await pausa(3);
+    const v5a = await E4.estado(y5);
+    await quiet(() => H5.avisos.at(-1).accion.onPress());
+    await pausa(3);
+    const NADA = { outbox: 0, hoja: T.noDisponible };
+    tabla('d. Lista vieja: la defensa `esperado` en «Vista», «Empezar» y «Desmarcar»', [
+        { caso: '«Vista» con la fila en Viendo y la BD en Pendiente → 0 escrituras, «No disponible»', esperado: { ...NADA, estado: { titulo: 'Pendiente', series: [], vistas: 0 } }, obtenido: d1 },
+        { caso: '«Empezar» con la fila en Pendientes y la BD en Mirando → 0 escrituras, «No disponible»', esperado: { ...NADA, estado: { titulo: 'Mirando', series: ['Mirando'], vistas: 0 } }, obtenido: d2 },
+        { caso: '«Desmarcar» con la fila en Vistas y la BD en Pendiente → 0 escrituras, «No disponible»', esperado: { ...NADA, estado: { titulo: 'Pendiente', series: [], vistas: 0 } }, obtenido: d3 },
+        { caso: 'sin `esperado`, la fachada actúa como antes (Vista directa)', esperado: { ok: true, estado: { titulo: 'Terminado', series: ['Terminado'], vistas: 1 } }, obtenido: { ok: !!sinEsperado.success, estado: await E4.estado(y1) } },
+        { caso: `control negativo: la «Vista» de ${REF_C} sobre la lista vieja sale directa y su «Deshacer» deja el título en Pendiente con la serie borrada`, esperado: { vista: 'Terminado', deshacer: { titulo: 'Pendiente', series: [], vistas: 0 }, borradas: 1 }, obtenido: { vista: v5a.titulo, deshacer: await E4.estado(y5), borradas: (await seriesDe(E4, y5)).borradas } },
+    ]);
+
+    // --- e. Serie, anime y lectura: la reconciliación idéntica a 5e139b1 (600 títulos con semilla).
+    const E6 = await entorno();
+    const catV = E6.ok(await quiet(() => E6.db.addEntertainmentCategory(E6.uid, { name: 'Video semilla', type: 'video', startDate: dia(-5), daysOfWeek: TODOS, frequency: 0, seriesCount: 3, description: null })), 'video').id;
+    const catR = E6.ok(await quiet(() => E6.db.addEntertainmentCategory(E6.uid, { name: 'Lectura semilla', type: 'reading', startDate: dia(-5), daysOfWeek: TODOS, frequency: 1, seriesCount: 3, description: null })), 'lectura').id;
+    await E6.catPel(); // con una vigente de Películas: no debe cambiar nada para los demás tipos
+    const rng = ((a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; })(771612);
+    const elegir = (xs) => xs[Math.floor(rng() * xs.length)];
+    let difs = 0, escritasAct = 0, escritasV5 = 0;
+    for (let ronda = 0; ronda < 30; ronda++) {
+        const ids = [];
+        for (let i = 0; i < 20; i++) {
+            const id = globalThis.crypto.randomUUID();
+            const type = elegir(['series', 'anime', 'reading']);
+            ids.push(id);
+            await crudo(E6, 'INSERT INTO backlog (id, user_id, type, title, status) VALUES (?, ?, ?, ?, ?)', [id, E6.uid, type, `Semilla ${ronda}-${i}`, elegir(['Pendiente', 'Mirando', 'Terminado'])]);
+            const n = Math.floor(rng() * 4);
+            for (let k = 0; k < n; k++) {
+                await crudo(E6, 'INSERT INTO series (id, user_id, category_id, name, status, backlog_id, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                    [globalThis.crypto.randomUUID(), E6.uid, type === 'reading' ? catR : catV, `Semilla ${ronda}-${i}`, elegir(['Nueva', 'Mirando', 'Pausado', 'En espera', 'Terminado']), id, rng() < 0.4 ? '2026-12-01T00:00:00.000Z' : null]);
+            }
+        }
+        const ph = ids.map(() => '?').join(', ');
+        const antes = await E6.todas(`SELECT id, status FROM backlog WHERE id IN (${ph}) ORDER BY id`, ids);
+        const restaurar = async () => { for (const r of antes) await crudo(E6, 'UPDATE backlog SET status = ? WHERE id = ?', [r.status, r.id]); };
+        const nAct = await reconciliar(E6);
+        const despAct = await E6.todas(`SELECT id, status FROM backlog WHERE id IN (${ph}) ORDER BY id`, ids);
+        await restaurar();
+        const nV5 = await reconciliarV5(E6);
+        const despV5 = await E6.todas(`SELECT id, status FROM backlog WHERE id IN (${ph}) ORDER BY id`, ids);
+        escritasAct += nAct; escritasV5 += nV5;
+        if (nAct !== nV5 || !igual(despAct, despV5)) difs++;
+        await crudo(E6, `UPDATE backlog SET deleted_at = '2026-12-01T00:00:00.000Z' WHERE id IN (${ph})`, ids);
+    }
+    check(`e. serie, anime y lectura: la reconciliación idéntica a ${REF_C} en 600 títulos con semilla (con una vigente de Películas presente): 0 diferencias; ${escritasAct} escrituras en las dos`,
+        difs === 0 && escritasAct === escritasV5 && escritasAct > 0, JSON.stringify({ difs, escritasAct, escritasV5 }));
+
+    // --- h. D6 completa en la pantalla: «Vista» también desde Pendientes.
+    tabla('h. movieActions por pestaña (D6 completa)', [
+        { caso: 'Pendiente / Mirando / Terminado / null', esperado: [['empezar', 'vista'], ['vista'], ['desmarcar'], []], obtenido: [{ status: 'Pendiente' }, { status: 'Mirando' }, { status: 'Terminado' }, null].map(pel.movieActions) },
+        { caso: `control negativo: en ${REF_C} la fila de Pendientes no tiene «Vista»`, esperado: { accion: 'empezar', movieActions: 'undefined' }, obtenido: { accion: pelV5.movieAction({ status: 'Pendiente' }), movieActions: typeof pelV5.movieActions } },
+    ]);
+    const E5 = await entorno();
+    const cat5 = await E5.catPel();
+    const P5 = pantalla(E5, cat5);
+    const z = await E5.peli('Vista desde Pendientes');
+    let m5 = await E5.marcaOutbox();
+    await P5.vista(await E5.fila(cat5, z));
+    const h1 = { ...(await E5.estado(z)), outbox: await E5.outboxDesde(m5) };
+    await P5.deshacer();
+    const h2 = { estado: await E5.estado(z), series: await seriesDe(E5, z), vistas: await vistasDe(E5, z) };
+    const z2 = await E5.peli('Pendiente vieja');
+    await P5.empezar(await E5.fila(cat5, z2));
+    m5 = await E5.marcaOutbox();
+    const nH = P5.H.registro.length;
+    await P5.vista({ ...(await E5.fila(cat5, z2)), status: 'Pendiente' });
+    const hojaH = P5.H.registro.slice(nH).find((x) => x.titulo === 'No disponible');
+    tabla('h. «Vista» desde Pendientes con las funciones reales de la pantalla', [
+        { caso: '«Vista» (directa): título Terminado, 1 serie viva Terminado y 1 fila de historial, en UNA transacción', esperado: { titulo: 'Terminado', series: ['Terminado'], vistas: 1, outbox: { filas: 4, tablas: ['backlog', 'seasons', 'series', 'watch_history'], repetidas: false } }, obtenido: h1 },
+        { caso: 'su «Deshacer»: Pendiente, sin serie viva, con 1 serie y 1 fila de historial borradas', esperado: { estado: { titulo: 'Pendiente', series: [], vistas: 0 }, series: { n: 1, vivas: 0, borradas: 1 }, vistas: { vivas: 0, borradas: 1 } }, obtenido: h2 },
+        { caso: '`esperado` distinto (la fila en Pendientes, la BD en Mirando) → 0 escrituras y «No disponible»', esperado: { outbox: 0, hoja: T.noDisponible, estado: { titulo: 'Mirando', series: ['Mirando'], vistas: 0 } }, obtenido: { outbox: (await E5.outboxDesde(m5)).filas, hoja: hojaH ? hojaH.mensaje : null, estado: await E5.estado(z2) } },
+    ]);
+
+    // --- g. Estáticas con controles negativos.
+    const SERc = leer('src/data/repositories/series.ts');
+    const cuerpo = (c) => c.slice(c.indexOf('export async function reconcileLinkedTitles'), c.indexOf('// Fase 7.4a: el historial es la fuente de verdad'));
+    const usaInput = (c) => /reconcileInput\(\{ type: t\.type, series: t\.series, moviesCategoryId \}\)/.test(cuerpo(c)) && /activeMoviesCategoryId\(userId\)/.test(cuerpo(c));
+    check('g. reconcileLinkedTitles pasa cada título por reconcileInput con la vigente (activeMoviesCategoryId); control negativo detectado',
+        usaInput(SERc) && !usaInput(SERc.replace('reconcileInput({ type: t.type, series: t.series, moviesCategoryId })', '{ liveStatuses: [], deletedLinked: 0 }')));
+    const PCODEc = leer(PEL);
+    const pasaEstado = (c) => /db\.startMovie\(item\.id, category\.id, item\.status\)/.test(c) && /db\.markMovieSeen\(item\.id, category\.id, Date\.now\(\), item\.status\)/.test(c) && /db\.unmarkMovie\(item\.id, category\.id, item\.status\)/.test(c)
+        && /const acciones = duplicada \? \[\] : movieActions\(item\);/.test(c) && /acciones\.map\(/.test(c);
+    check('g. PeliculasScreen: Empezar / Vista / Desmarcar pasan item.status y la fila dibuja movieActions (D6); controles negativos detectados',
+        pasaEstado(PCODEc) && !pasaEstado(PCODEc.replace('db.markMovieSeen(item.id, category.id, Date.now(), item.status)', 'db.markMovieSeen(item.id, category.id)')) && !pasaEstado(PCODEc.replace('acciones.map(', 'acciones.slice(0, 1).map(')));
+    const sinDifC = (archivos) => spawnSync('git', ['diff', '--quiet', REF_C, '--', ...archivos], { encoding: 'utf8' }).status === 0;
+    const INTACTOS = ['src/sync', 'supabase', 'src/services/migrations.js', 'src/data/db'];
+    check(`g. sin cambios desde ${REF_C} en ${INTACTOS.join(', ')} (sin esquema ni SQL); control negativo (app.json sí cambió) detectado`, sinDifC(INTACTOS) && !sinDifC(['app.json']));
 }
 
 try { rmSync(WORK, { recursive: true, force: true }); } catch { /* conexiones abiertas en Windows */ }

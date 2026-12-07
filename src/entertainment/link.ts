@@ -45,6 +45,27 @@ export function titleStatusFor(args: { current: string | null | undefined; liveS
     return next && next !== args.current ? next : null;
 }
 
+// Fase 7.7b1, corrección (D12): qué series de un título cuenta la reconciliación tras la sync.
+//   - película SIN categoría de Películas vigente (P4): null, no se toca (el estado es manual, D8);
+//   - película CON vigente: todas las vivas y, de las borradas, solo las de la vigente (una serie
+//     borrada de una categoría vieja o duplicada no baja a Pendiente un Mirando puesto a mano antes
+//     de la categoría, P2);
+//   - serie, anime y lectura: todas, como en la 7.5 (D2 idéntica).
+// El resultado va a titleStatusFor, que no cambia.
+export function reconcileInput(args: {
+    type: string | null | undefined;
+    series: { status: string; deleted: boolean; categoryId: string | null | undefined }[];
+    moviesCategoryId: string | null | undefined;
+}): { liveStatuses: string[]; deletedLinked: number } | null {
+    const series = args.series || [];
+    const esPelicula = args.type === 'movie';
+    if (esPelicula && !args.moviesCategoryId) return null;
+    return {
+        liveStatuses: series.filter((s) => !s.deleted).map((s) => s.status),
+        deletedLinked: series.filter((s) => s.deleted && (!esPelicula || s.categoryId === args.moviesCategoryId)).length,
+    };
+}
+
 // D6 (corrección): pasar a Terminado a mano un título de serie, anime o lectura SIN vínculo pide
 // confirmación; de Terminado a Pendiente y las películas, no; un vinculado no cambia a mano.
 export function needsFinishConfirm(item: Row): boolean {
