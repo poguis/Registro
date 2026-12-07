@@ -5,6 +5,8 @@
 // ./peliculas.ts; se reexportan aquí para la pantalla de categorías (y los arneses que inyectan este
 // módulo), como seriesDetail.ts reexporta resume.ts.
 export { validateMovieRhythm, textoDeRitmoPeliculas, movieRhythmBadge, categoryTypeOptions, isDuplicateMoviesCategory, TEXTOS_PELICULAS, MAX_DIGITOS_PELICULAS } from './peliculas';
+// Fase 7.7b2: el modo semanal de Películas (mismo estado `frequency`, con «S» delante) y su estado.
+export { ritmoPeliculasDeTexto, estadoSemanal, inicioDeSemana, inicioDelDiaMs } from './peliculas';
 
 export type CategoryFormError = 'nombre' | 'limite';
 

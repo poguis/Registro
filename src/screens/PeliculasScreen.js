@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import db from '../services/db';
 import { useSyncRefresh } from '../sync/useSyncRefresh';
 import { useTheme, FONT, RADIUS } from '../contexts/ThemeContext';
-import { calculateBacklog } from '../services/backlogUtils';
+import { calculateBacklog, getLocalDateString } from '../services/backlogUtils';
 import { parseTags, sortForDisplay } from '../entertainment/tags';
 import { availableYears, activeFilterCount, emptyText, normalizeSearch, DEFAULT_ORDER } from '../entertainment/backlogList';
 // Fase 7.7b1 (O14): la categoría de Películas. Decisiones D1–D11 y P1–P13 en
@@ -14,6 +14,8 @@ import { availableYears, activeFilterCount, emptyText, normalizeSearch, DEFAULT_
 // las escrituras van por la fachada (startMovie / markMovieSeen / undoMovieSeen / unmarkMovie), cada una
 // en UNA transacción.
 import { MOVIE_TABS, moviePages, movieActions, seenLabel, isDuplicateMoviesCategory, TEXTOS_PELICULAS } from '../entertainment/peliculas';
+// Fase 7.7b2 (D5, D8): «N por semana»: «Esta semana: X de N» y el saldo en películas.
+import { estadoSemanal, inicioDeSemana, inicioDelDiaMs } from '../entertainment/peliculas';
 import EtiquetasCampo from '../components/EtiquetasCampo';
 import FiltrosPendienteHoja from '../components/FiltrosPendienteHoja';
 import PaginadorEstados from '../components/PaginadorEstados';
@@ -42,6 +44,7 @@ export default function PeliculasScreen({ user, category, onBack }) {
     const [categories, setCategories] = useState([]);
     const [currentCategory, setCurrentCategory] = useState(category || null);
     const [totalWatched, setTotalWatched] = useState(0);
+    const [vistasSemana, setVistasSemana] = useState(0); // 7.7b2 (D5): vistas desde el lunes
     const [activeTab, setActiveTab] = useState('Pendientes');
     const [orden, setOrden] = useState(DEFAULT_ORDER);
     const [tagFilter, setTagFilter] = useState(FILTRO_VACIO);
@@ -76,14 +79,17 @@ export default function PeliculasScreen({ user, category, onBack }) {
 
     // Una lectura: las películas con su serie en esta categoría y su fecha, la categoría recién leída
     // (ritmo, pausa) y sus vistas desde el historial (D4: una Terminado sin fila no cuenta).
+    // 7.7b2 (D5): también las vistas desde el lunes de esta semana (fecha local).
     const loadItems = async () => {
         if (!category) return;
         const n = ++pedido.current;
-        const [moviesRes, catsRes, totalRes, tagsRes] = await Promise.all([
+        const desdeLunes = inicioDelDiaMs(inicioDeSemana(getLocalDateString(new Date())));
+        const [moviesRes, catsRes, totalRes, tagsRes, semanaRes] = await Promise.all([
             db.getMoviesForCategory(user.id, category.id),
             db.getEntertainmentCategories(user.id),
             db.getCategoryWatchedTotal(category.id),
             db.getBacklogTags(user.id),
+            db.getCategoryWatchedSince(category.id, desdeLunes),
         ]);
         if (n !== pedido.current) return;
         if (moviesRes.success) setItems(moviesRes.data);
@@ -93,6 +99,7 @@ export default function PeliculasScreen({ user, category, onBack }) {
             if (fresca) setCurrentCategory(fresca);
         }
         if (totalRes && totalRes.success) setTotalWatched(totalRes.total);
+        if (semanaRes && semanaRes.success) setVistasSemana(semanaRes.total);
         if (tagsRes.success) setCatalog(tagsRes.data);
     };
 
@@ -255,14 +262,28 @@ export default function PeliculasScreen({ user, category, onBack }) {
         />
     );
 
-    const textoAtraso = !calc ? null
-        : calc.adelantoItems > 0 ? `Adelanto: ${calc.adelantoDays}d (${calc.adelantoItems} ${calc.unit})`
-            : (calc.diffDays <= 0 && calc.backlogItems <= 0) ? '¡Al día!'
-                : `Atraso: ${calc.diffDays}d (${calc.backlogItems} ${calc.unit})`;
-    const tonoAtraso = !calc ? null
-        : calc.adelantoItems > 0 ? { fg: theme.aheadFg, bg: theme.aheadBg }
-            : (calc.diffDays <= 0 && calc.backlogItems <= 0) ? { fg: theme.okFg, bg: theme.okBg }
+    // Texto y tono del chip de ritmo de la cabecera. 7.7b2 (D5, D8): con el período de hoy semanal,
+    // «Esta semana: X de N · Atraso / Adelantado: K película(s)» o «· Al día» (estadoSemanal); en «N por
+    // día», los textos de la 7.7b1 sin cambios.
+    const estadoCabecera = (c, vistas) => {
+        if (!c) return { texto: null, tono: null, semanal: false };
+        const sem = estadoSemanal(c, vistas);
+        if (sem) {
+            const tono = sem.tono === 'atraso' ? { fg: theme.behindFg, bg: theme.behindBg }
+                : sem.tono === 'adelanto' ? { fg: theme.aheadFg, bg: theme.aheadBg } : { fg: theme.okFg, bg: theme.okBg };
+            return { texto: sem.texto, tono, semanal: true };
+        }
+        const texto = c.adelantoItems > 0 ? `Adelanto: ${c.adelantoDays}d (${c.adelantoItems} ${c.unit})`
+            : (c.diffDays <= 0 && c.backlogItems <= 0) ? '¡Al día!'
+                : `Atraso: ${c.diffDays}d (${c.backlogItems} ${c.unit})`;
+        const tono = c.adelantoItems > 0 ? { fg: theme.aheadFg, bg: theme.aheadBg }
+            : (c.diffDays <= 0 && c.backlogItems <= 0) ? { fg: theme.okFg, bg: theme.okBg }
                 : { fg: theme.behindFg, bg: theme.behindBg };
+        return { texto, tono, semanal: false };
+    };
+    const cabecera = estadoCabecera(calc, vistasSemana);
+    const textoAtraso = cabecera.texto;
+    const tonoAtraso = cabecera.tono;
 
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]}>
@@ -300,11 +321,12 @@ export default function PeliculasScreen({ user, category, onBack }) {
                     )}
                 </View>
 
-                {/* Atraso / adelanto en películas (D4: solo las vistas con fecha cuentan) y la pausa. */}
+                {/* Atraso / adelanto en películas (D4: solo las vistas con fecha cuentan) y la pausa.
+                    7.7b2 (P9): el texto semanal, en 2 líneas. */}
                 <View style={styles.infoRow}>
                     {textoAtraso && (
-                        <View style={[styles.infoChip, { backgroundColor: tonoAtraso.bg }]}>
-                            <Text style={[styles.infoChipText, { color: tonoAtraso.fg }]} numberOfLines={1}>{textoAtraso}</Text>
+                        <View style={[styles.infoChip, { backgroundColor: tonoAtraso.bg }, cabecera.semanal && { flexShrink: 1, minWidth: 0 }]}>
+                            <Text style={[styles.infoChipText, { color: tonoAtraso.fg }]} numberOfLines={cabecera.semanal ? 2 : 1} ellipsizeMode="tail">{textoAtraso}</Text>
                         </View>
                     )}
                     {currentCategory && currentCategory.is_paused ? (

@@ -83,6 +83,29 @@ export const getBlockSizeForDate = (date, category) => {
     return cat !== null ? cat : 1;
 };
 
+// Fase 7.7b2 (D1, D2, P11): período del ritmo vigente en una fecha, 'day' o 'week'. Solo Películas
+// tiene modo semanal: el período del historial que cubre la fecha decide (`rhythm_period` 'week';
+// NULL o cualquier otro valor = 'day', SIEMPRE, no «el de la categoría»); si ningún período la cubre,
+// el de la categoría (como getFrequencyForDate). En video y lectura, siempre 'day'.
+export const getRhythmPeriodForDate = (date, category) => {
+    if (!category || category.type !== 'movie') return 'day';
+    const dStr = getLocalDateString(date);
+    const history = category.quotas_history || [];
+    const record = history.find(h => dStr >= h.start_date && dStr <= (h.end_date || '9999-12-31'));
+    const value = record ? record.rhythm_period : category.rhythm_period;
+    return value === 'week' ? 'week' : 'day';
+};
+
+// Fase 7.7b2 (D4): el último domingo cerrado antes de `hoy` (Date local, sin hora): un lunes da el
+// domingo de ayer; un domingo, el de hace 7 días (la semana en curso termina hoy, pero se cierra
+// cuando termina el domingo).
+export const lastClosedSunday = (hoy) => {
+    const d = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+    const isoDow = d.getDay() === 0 ? 7 : d.getDay(); // lunes = 1 … domingo = 7
+    d.setDate(d.getDate() - isoDow);
+    return d;
+};
+
 const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b));
 const lcm = (a, b) => (a / gcd(a, b)) * b;
 
@@ -93,8 +116,10 @@ const isReadingDayActive = (activeQuotas, dayName) =>
 
 // Fase 7.7a1 (corrección C-f): lo que avanza un día activo de lectura según la frecuencia de SU
 // período, como fracción exacta { num, den }: n > 0 → n; n < 0 → 1/|n|; 0 → nada.
+// Fase 7.7b2 (P2): un día de un período SEMANAL de Películas avanza N/7 (sin días activos).
 const readingDayAmount = (date, category) => {
     const f = Number(getFrequencyForDate(date, category)) || 0;
+    if (getRhythmPeriodForDate(date, category) === 'week') return f > 0 ? { num: f, den: 7 } : { num: 0, den: 1 };
     if (f > 0) return { num: f, den: 1 };
     if (f < 0) return { num: 1, den: -f };
     return { num: 0, den: 1 };
@@ -105,13 +130,22 @@ const subtractFraction = (saldo, cantidad) => {
     return { num: saldo.num * (den / saldo.den) - cantidad.num * (den / cantidad.den), den };
 };
 
-export const calculateBacklog = (category, totalWatched = 0) => {
+// Fase 7.7b2 (P8): `hoy` opcional (las pantallas no lo pasan; las pruebas fijan la fecha). En
+// Películas con períodos semanales (D3, D4, D7): cada día no pausado de un período semanal aporta N/7
+// si ya terminó su semana (día ≤ último domingo cerrado) y nada si es de la semana en curso; los
+// días de períodos diarios cuentan hasta hoy, como siempre. Fracciones exactas (séptimos) y solo se
+// redondea hacia abajo el total. Con el período de HOY semanal no hay días de atraso / adelanto (D5)
+// y el resultado suma `semanal: true` y `nSemana`; en todo lo demás el objeto es el de siempre.
+export const calculateBacklog = (category, totalWatched = 0, hoy = new Date()) => {
     const { start_date: startStr, frequency: catFreq, days_of_week: daysOfWeek, type, pauses = [], quotas_history: history = [] } = category;
 
     if (!startStr) return null;
 
-    const now = new Date();
+    const now = new Date(hoy.getTime());
     now.setHours(0, 0, 0, 0);
+    const closedSundayStr = getLocalDateString(lastClosedSunday(now));
+    // Suma de N de los días semanales que ya cuentan (cada uno aporta N/7).
+    let weekSevenths = 0;
 
     const [y, m, d] = startStr.split('-').map(Number);
     const startDate = new Date(y, m - 1, d);
@@ -134,6 +168,12 @@ export const calculateBacklog = (category, totalWatched = 0) => {
             
             if (type === 'video') {
                 targetItems += activeQuotas[dayName] || 0;
+            } else if (getRhythmPeriodForDate(current, category) === 'week') {
+                // 7.7b2: semana cerrada → N/7; semana en curso → nada todavía (D4).
+                if (getLocalDateString(current) <= closedSundayStr) {
+                    const f = Number(getFrequencyForDate(current, category)) || 0;
+                    if (f > 0) weekSevenths += f;
+                }
             } else {
                 // Reading logic: count as valid day if day has any quota/selection
                 let isActive = false;
@@ -161,9 +201,10 @@ export const calculateBacklog = (category, totalWatched = 0) => {
     if (type !== 'video') {
         // Sin ninguna frecuencia (ni en la categoría ni en los períodos), como antes: sin cálculo.
         if (!catFreq && !(history || []).some(h => h.frequency)) return null;
-        readingDen = [...readingDaysByN.keys()].reduce((acc, n) => lcm(acc, n), 1);
+        readingDen = [...readingDaysByN.keys()].reduce((acc, n) => lcm(acc, n), weekSevenths > 0 ? 7 : 1);
         readingNum = readingIntItems * readingDen;
         for (const [n, days] of readingDaysByN) readingNum += days * (readingDen / n);
+        if (weekSevenths > 0) readingNum += weekSevenths * (readingDen / 7);
         targetItems = Math.floor(readingNum / readingDen);
     }
 
@@ -193,8 +234,13 @@ export const calculateBacklog = (category, totalWatched = 0) => {
     tomorrow.setDate(tomorrow.getDate() + 1);
     const freqHoy = type !== 'video' ? Number(getFrequencyForDate(now, category)) || 0 : 0;
     const freqManana = type !== 'video' ? Number(getFrequencyForDate(tomorrow, category)) || 0 : 0;
-    const walkAtraso = type === 'video' || freqHoy > 0;
-    const walkAdelanto = type === 'video' || freqManana > 0;
+    // 7.7b2 (D5): con el período de HOY semanal (Películas) no hay días de atraso ni de adelanto.
+    const semanalHoy = getRhythmPeriodForDate(now, category) === 'week';
+    const walkAtraso = !semanalHoy && (type === 'video' || freqHoy > 0);
+    const walkAdelanto = !semanalHoy && (type === 'video' || freqManana > 0);
+    // 7.7b2 (P2): en los paseos, un día de un período semanal cuenta (N/7) sin mirar días activos.
+    const dayCounts = (date, activeQuotas, dayName) =>
+        getRhythmPeriodForDate(date, category) === 'week' || isReadingDayActive(activeQuotas, dayName);
 
     if (walkAtraso || walkAdelanto) {
         // Video or Reading with daily quota: Count based on work days.
@@ -218,7 +264,7 @@ export const calculateBacklog = (category, totalWatched = 0) => {
                             tempBacklog -= quotaForDay;
                             daysAtraso++;
                         }
-                    } else if (isReadingDayActive(activeQuotas, dayName)) {
+                    } else if (dayCounts(checkDate, activeQuotas, dayName)) {
                         const cantidad = readingDayAmount(checkDate, category);
                         if (cantidad.num > 0) {
                             saldo = subtractFraction(saldo, cantidad);
@@ -250,7 +296,7 @@ export const calculateBacklog = (category, totalWatched = 0) => {
                             tempAdelanto -= quotaForDay;
                             adelantoDays++;
                         }
-                    } else if (isReadingDayActive(activeQuotas, dayName)) {
+                    } else if (dayCounts(checkDate, activeQuotas, dayName)) {
                         const cantidad = readingDayAmount(checkDate, category);
                         if (cantidad.num > 0) {
                             saldo = subtractFraction(saldo, cantidad);
@@ -267,12 +313,12 @@ export const calculateBacklog = (category, totalWatched = 0) => {
     // cycles. 7.4b: expressed in units of the N of the period (today for atraso, tomorrow for
     // adelanto) over the EXACT target fraction; with a single period N it is the same formula as
     // before: (validDays/N − watched) × N = validDays − watched × N.
-    if (type !== 'video' && !walkAtraso && freqHoy < 0 && backlogItems > 0) {
+    if (type !== 'video' && !semanalHoy && !walkAtraso && freqHoy < 0 && backlogItems > 0) {
         const N = Math.abs(freqHoy);
         daysAtraso = Math.ceil(((readingNum - totalWatched * readingDen) * N) / readingDen);
         if (daysAtraso < 0) daysAtraso = 0;
     }
-    if (type !== 'video' && !walkAdelanto && freqManana < 0 && adelantoItems > 0) {
+    if (type !== 'video' && !semanalHoy && !walkAdelanto && freqManana < 0 && adelantoItems > 0) {
         // Example: totalWatched=2, N=3. Total capacity = 6 days. If validDaysPassed=4, then 2 days ahead.
         const N = Math.abs(freqManana);
         adelantoDays = Math.ceil(((totalWatched * readingDen - readingNum) * N) / readingDen);
@@ -282,8 +328,8 @@ export const calculateBacklog = (category, totalWatched = 0) => {
     // Fase 7.7a1: en lectura la unidad es siempre el capítulo (ya no hay tomos). 7.7b1 (P11): en
     // películas, «Películas».
     const unitLabel = type === 'video' ? 'Caps' : type === 'movie' ? 'Películas' : 'Capítulos';
-    
-    return {
+
+    const result = {
         diffDays: Math.ceil(daysAtraso),
         backlogItems: Math.floor(backlogItems),
         adelantoDays: Math.ceil(adelantoDays),
@@ -292,6 +338,12 @@ export const calculateBacklog = (category, totalWatched = 0) => {
         targetItems,
         validDaysPassed
     };
+    // 7.7b2 (P8): solo con el período de hoy semanal (Películas); en todo lo demás, el objeto de siempre.
+    if (semanalHoy) {
+        result.semanal = true;
+        result.nSemana = freqHoy;
+    }
+    return result;
 };
 
 // Capítulos que hay antes de (seasonNum, episodeNum) en el orden de la serie. Fase 7.6a: cuenta la

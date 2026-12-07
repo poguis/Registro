@@ -3,8 +3,9 @@
 // la misma transacción (rows.ts → outbox).
 //
 // Reglas (claude/DISENO-ENTRETENIMIENTO.md, Cuotas y cambios de ritmo):
-// - Ritmo = cuotas por día (video y lectura) + frecuencia y, desde la 7.7a2, K (solo lectura). Nombre, descripción,
-//   tipo y límite no crean períodos.
+// - Ritmo = cuotas por día (video y lectura) + frecuencia y, desde la 7.7a2, K (solo lectura); desde la
+//   7.7b2, en Películas, también el período (día / semana). Nombre, descripción, tipo y límite no
+//   crean períodos.
 // - Todo cambio de ritmo rige DESDE MAÑANA y nunca recalcula el pasado: el período vigente cierra
 //   con end_date = hoy y se abre uno nuevo desde mañana.
 // - R10: si ya hay un período que empieza mañana (o después), se actualiza en su lugar; si con eso
@@ -21,7 +22,9 @@ export const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Sa
 // Fase 7.7a2 (D8): en lectura el ritmo también lleva K (`blockSize`, «capítulos seguidos de cada
 // obra»). Un período con block_size NULL usa la K de la categoría (NULL = 1) y, al cerrarse, se congela
 // con ella (como la frecuencia). En video, blockSize es siempre null y no cuenta.
-export type Rhythm = { quotas: Record<string, number>; frequency: number | null; blockSize?: number | null };
+// Fase 7.7b2 (D1, D7): en Películas el ritmo también lleva el período (`period`, 'day' | 'week';
+// `rhythm_period` NULL = 'day' SIEMPRE). En video y lectura, period es null y no cuenta.
+export type Rhythm = { quotas: Record<string, number>; frequency: number | null; blockSize?: number | null; period?: 'day' | 'week' | null };
 export type RhythmAction =
     | { kind: 'update'; id: string; values: Row }
     | { kind: 'insert'; values: Row }
@@ -59,6 +62,17 @@ export function normalizeQuotas(value: any, legacyValue = 0): Record<string, num
 //   - usesBlockSize: K cuenta (solo lectura; video y películas, no).
 export const usesFrequency = (type: string): boolean => type !== 'video';
 export const usesBlockSize = (type: string): boolean => type !== 'video' && type !== 'movie';
+// Fase 7.7b2 (D2): el período del ritmo (día / semana) cuenta solo en Películas.
+export const usesRhythmPeriod = (type: string): boolean => type === 'movie';
+
+// Período de un valor guardado: 'week' o, con NULL o cualquier otro valor, 'day' (D1).
+export const periodOf = (value: any): 'day' | 'week' => (value === 'week' ? 'week' : 'day');
+// Período efectivo de un período del historial (solo Películas; video y lectura → null). NULL = 'day'
+// siempre, nunca «el de la categoría» (D1): no hay nada que congelar al cerrarlo.
+export function effectivePeriod(period: Row, category: Row): 'day' | 'week' | null {
+    if (!usesRhythmPeriod(category.type)) return null;
+    return periodOf(period ? period.rhythm_period : null);
+}
 
 // Frecuencia efectiva de un período: la suya o, si es NULL, la de la categoría (lectura y películas).
 export function effectiveFrequency(period: Row, category: Row): number | null {
@@ -87,11 +101,16 @@ const rhythmOf = (period: Row, category: Row): Rhythm => ({
     quotas: normalizeQuotas(period.quotas, Number(category.frequency) || 0),
     frequency: effectiveFrequency(period, category),
     blockSize: effectiveBlockSize(period, category),
+    period: effectivePeriod(period, category),
 });
 
 // R11: mismo ritmo por contenido (la frecuencia y, desde la 7.7a2, K cuentan solo en lectura).
+// 7.7b2 (D7, P1): en Películas cuenta también el período (NULL = 'day'); entre dos semanales los días
+// guardados (ocultos en el formulario) no cuentan.
 export function sameRhythm(a: Rhythm, b: Rhythm, type: string): boolean {
-    if (DAYS.some((d) => (a.quotas[d] || 0) !== (b.quotas[d] || 0))) return false;
+    const semanal = usesRhythmPeriod(type) && periodOf(a.period) === 'week' && periodOf(b.period) === 'week';
+    if (usesRhythmPeriod(type) && periodOf(a.period) !== periodOf(b.period)) return false;
+    if (!semanal && DAYS.some((d) => (a.quotas[d] || 0) !== (b.quotas[d] || 0))) return false;
     if (usesFrequency(type) && (a.frequency ?? null) !== (b.frequency ?? null)) return false;
     if (usesBlockSize(type) && (a.blockSize ?? 1) !== (b.blockSize ?? 1)) return false;
     return true;
@@ -105,26 +124,32 @@ const covers = (p: Row, date: string) => p.start_date <= date && (!p.end_date ||
 // `next`: { quotas, frequency } del formulario.
 // 7.7a2: `next.blockSize` (lectura) = la K del formulario; si no viene, se toma la de la categoría
 // guardada (no cambia K). Los períodos nuevos de lectura guardan su K explícita.
-export function planRhythmChange(args: { periods: Row[]; category: Row; next: { quotas: any; frequency: any; blockSize?: any }; today: string }): RhythmAction[] {
+// 7.7b2 (D7, P4): `next.rhythmPeriod` (Películas) = 'week' o 'day'; si no viene, el de la categoría
+// guardada. En Películas los períodos que se escriben llevan siempre `rhythm_period` ('week' o NULL,
+// así R10 puede volver a diario); video y lectura nunca escriben la clave.
+export function planRhythmChange(args: { periods: Row[]; category: Row; next: { quotas: any; frequency: any; blockSize?: any; rhythmPeriod?: any }; today: string }): RhythmAction[] {
     const { category, next, today } = args;
     const type = category.type;
     const tomorrow = addDays(today, 1);
     const periods = byStart(args.periods);
     const nextFrequency = usesFrequency(type) && next.frequency !== null && next.frequency !== undefined ? Number(next.frequency) : null;
     const nextBlock = usesBlockSize(type) ? (validK(next.blockSize) ?? categoryK(category)) : null;
-    const nextRhythm: Rhythm = { quotas: normalizeQuotas(next.quotas), frequency: nextFrequency, blockSize: nextBlock };
+    const nextPeriod = usesRhythmPeriod(type) ? periodOf(next.rhythmPeriod === undefined ? category.rhythm_period : next.rhythmPeriod) : null;
+    const nextRhythm: Rhythm = { quotas: normalizeQuotas(next.quotas), frequency: nextFrequency, blockSize: nextBlock, period: nextPeriod };
     const stored: Row = { quotas: JSON.stringify(next.quotas), frequency: nextFrequency };
     if (usesBlockSize(type)) stored.block_size = nextBlock;
+    if (usesRhythmPeriod(type)) stored.rhythm_period = nextPeriod === 'week' ? 'week' : null;
 
     // Sin períodos (no debería pasar: la categoría nace con uno): se conserva el ritmo anterior
     // hasta hoy y el nuevo rige desde mañana.
     if (periods.length === 0) {
         const start = category.start_date || today;
-        const before: Rhythm = { quotas: normalizeQuotas(category.days_of_week, Number(category.frequency) || 0), frequency: effectiveFrequency({}, category), blockSize: effectiveBlockSize({}, category) };
+        const before: Rhythm = { quotas: normalizeQuotas(category.days_of_week, Number(category.frequency) || 0), frequency: effectiveFrequency({}, category), blockSize: effectiveBlockSize({}, category), period: effectivePeriod({ rhythm_period: category.rhythm_period }, category) };
         if (sameRhythm(before, nextRhythm, type)) return [];
         if (start >= tomorrow) return [{ kind: 'insert', values: { ...stored, start_date: start, end_date: null } }];
         const previo: Row = { quotas: typeof category.days_of_week === 'string' ? category.days_of_week : JSON.stringify(category.days_of_week ?? {}), frequency: before.frequency, start_date: start, end_date: today };
         if (usesBlockSize(type)) previo.block_size = before.blockSize;
+        if (usesRhythmPeriod(type)) previo.rhythm_period = before.period === 'week' ? 'week' : null;
         return [
             { kind: 'insert', values: previo },
             { kind: 'insert', values: { ...stored, start_date: tomorrow, end_date: null } },

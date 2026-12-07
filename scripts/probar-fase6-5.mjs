@@ -447,8 +447,10 @@ section('4. getEntertainmentCategories: mismo resultado que la versión anterior
     // 7.7a2 (cambio declarado): igual con quotas_history[].block_size (columna nueva de la migración 10):
     // se excluye SOLO esa columna; todo lo demás sigue comparándose byte a byte, y aparte se comprueba
     // que es NULL en todas.
-    const sinTotal = (lista) => lista.map(({ totalWatched, ...c }) => ({ ...c, quotas_history: (c.quotas_history || []).map(({ frequency, block_size, ...q }) => q) }));
-    const frecuenciasNulas = (lista) => lista.every((c) => (c.quotas_history || []).every((q) => q.frequency === null && q.block_size === null));
+    // 7.7b2 (cambio declarado): igual con quotas_history[].rhythm_period (columna nueva de la migración 12):
+    // se excluye ÚNICAMENTE esa clave (ninguna otra) y aparte se comprueba que es NULL en todas las filas.
+    const sinTotal = (lista) => lista.map(({ totalWatched, ...c }) => ({ ...c, quotas_history: (c.quotas_history || []).map(({ frequency, block_size, rhythm_period, ...q }) => q) }));
+    const frecuenciasNulas = (lista) => lista.every((c) => (c.quotas_history || []).every((q) => q.frequency === null && q.block_size === null && q.rhythm_period === null));
     const totales = (lista) => Object.fromEntries(lista.map((c) => [c.id, c.totalWatched]).sort());
     const { getEntertainmentCategories } = await import('../src/data/repositories/entertainment.ts');
     const conn = getConnection();
@@ -478,7 +480,7 @@ section('4. getEntertainmentCategories: mismo resultado que la versión anterior
         same(sinTotal(after), sinTotal(before)), `${after.length} categorías${diffNote(sinTotal(after), sinTotal(before))}`);
     check('otro usuario: resultado idéntico a la referencia f3772d9 salvo totalWatched', same(sinTotal(otherRes), sinTotal(otherRef)), `${otherRes.length} categoría(s)${diffNote(sinTotal(otherRes), sinTotal(otherRef))}`);
     check('usuario sin datos: resultado completo idéntico a la referencia f3772d9 (lista vacía)', same(nobody, nobodyRef) && nobody.length === 0);
-    check('quotas_history[].frequency (7.4b) y block_size (7.7a2): presentes y NULL en todas las cuotas sembradas y del fixture', frecuenciasNulas(after) && frecuenciasNulas(otherRes) && after.some((x) => (x.quotas_history || []).length > 0));
+    check('quotas_history[].frequency (7.4b), block_size (7.7a2) y rhythm_period (7.7b2): presentes y NULL en todas las cuotas sembradas y del fixture', frecuenciasNulas(after) && frecuenciasNulas(otherRes) && after.some((x) => (x.quotas_history || []).length > 0));
     // totalWatched (7.4a) = conteo independiente del historial; en las sembradas, el valor esperado
     // a mano: series vivas 0..3 con 1+s+ci filas vivas cada una (la borrada y las filas borradas no cuentan).
     const indep = await conteoIndependiente(user);

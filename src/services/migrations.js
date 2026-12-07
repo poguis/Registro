@@ -9,6 +9,7 @@ import { migration8 } from '../data/db/migration8';
 import { migration9 } from '../data/db/migration9';
 import { migration10 } from '../data/db/migration10';
 import { migration11 } from '../data/db/migration11';
+import { migration12 } from '../data/db/migration12';
 
 // Migraciones de esquema versionadas con PRAGMA user_version.
 // Reglas: cada migración corre en una transacción exclusiva y sube user_version
@@ -299,6 +300,12 @@ export const MIGRATIONS = [
         // runWithForeignKeysOff y src/data/db/migration11.ts).
         foreignKeysOff: true,
         up: migration11,
+    },
+    {
+        version: 12,
+        description: "Fase 7.7b2: ritmo «N por semana» de Películas (entertainment_categories.rhythm_period y entertainment_quotas_history.rhythm_period, TEXT, NULL = 'day'); solo aditiva, no modifica datos",
+        requiresBackup: true,
+        up: migration12,
     },
 ];
 

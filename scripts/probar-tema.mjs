@@ -213,10 +213,10 @@ check('SheetContext: cola de hojas (de a una) y confirm como promesa', /cola/i.t
 console.log('\n== 7. Sin cambios de esquema ==');
 const MIG = leer('src/services/migrations.js');
 const versiones = [...MIG.matchAll(/^\s*version:\s*(\d+),/gm)].map((m) => Number(m[1]));
-check('migraciones locales 1–11 (LATEST_VERSION = 11, Fase 7.7b1)', JSON.stringify(versiones) === JSON.stringify([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), versiones.join(', '));
+check('migraciones locales 1–12 (LATEST_VERSION = 12, Fase 7.7b2)', JSON.stringify(versiones) === JSON.stringify([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]), versiones.join(', '));
 const SUPA = readdirSync(join(RAIZ, 'supabase/migrations')).sort();
-const ESPERADAS = ['20261026000100_server_updated_at.sql', '20261026000200_tablas.sql', '20261026000300_indices_triggers.sql', '20261026000400_rls_grants.sql', '20261121000100_frecuencia_cuotas.sql', '20261122000100_vinculo_pendiente.sql', '20261124000100_etiquetas.sql', '20261128000100_capitulo_cero.sql', '20261201000100_bloque_k.sql', '20261203000100_tipo_peliculas.sql'];
-check('supabase/migrations: los 10 archivos esperados (10.º de la Fase 7.7b1)', JSON.stringify(SUPA) === JSON.stringify(ESPERADAS), SUPA.join(', '));
+const ESPERADAS = ['20261026000100_server_updated_at.sql', '20261026000200_tablas.sql', '20261026000300_indices_triggers.sql', '20261026000400_rls_grants.sql', '20261121000100_frecuencia_cuotas.sql', '20261122000100_vinculo_pendiente.sql', '20261124000100_etiquetas.sql', '20261128000100_capitulo_cero.sql', '20261201000100_bloque_k.sql', '20261203000100_tipo_peliculas.sql', '20261207000100_ritmo_semanal.sql'];
+check('supabase/migrations: los 11 archivos esperados (11.º de la Fase 7.7b2)', JSON.stringify(SUPA) === JSON.stringify(ESPERADAS), SUPA.join(', '));
 
 console.log('\n== 8. Teclado: el campo con el foco nunca queda tapado (correcciones 1.4.3 y 1.4.4) ==');
 const HCT = sinComentarios(leer('src/components/HojaConTeclado.js'));

@@ -10,6 +10,8 @@
 //     Vistas sale de esa fila; una Terminado de antes de la categoría no tiene fecha ni cuenta (D4).
 //   - D11: ritmo «N por día» con días obligatorios, guardado como la lectura (frecuencia +N); sin
 //     límite y sin K (P8). Unidad «Películas» (P11).
+//   - 7.7b2 (D1–D8): también «N por semana» (rhythm_period 'week'), sin días; «Esta semana: X de N» y
+//     el saldo en películas (estadoSemanal).
 // Los filtros, la búsqueda y el orden reutilizan src/entertainment/backlogList.ts.
 
 import { filterItems, sortItems, DEFAULT_ORDER, type ListFilters, type Order } from './backlogList';
@@ -45,25 +47,77 @@ export function categoryTypeOptions(categories: Row[], editingType: string | nul
     return moviesCategory(categories).vigente ? base : [...base, MOVIE_CATEGORY_TYPE];
 }
 
-// D11: el ritmo de Películas, solo «N por día» (N entero de 1 a 3 dígitos, ≥ 1) y al menos un día.
+// D11: el ritmo de Películas, «N por día» (N entero de 1 a 3 dígitos, ≥ 1) y al menos un día.
 // El texto del estado es el mismo `frequency` del formulario; un «-» (el modo «1 cada N días» de la
 // lectura) no se ofrece y cuenta como error.
+// Fase 7.7b2 (D1, D6, D8): también «N por semana» (de lunes a domingo), sin días. Como el modo de la
+// lectura (7.7a1), el modo va en el MISMO estado de texto `frequency`, sin estado nuevo en las
+// funciones que extraen los arneses: «N por semana» = una «S» delante de N («S3», o «S» con N vacío);
+// «N por día» = N solo, como siempre. El campo N muestra solo dígitos.
 export const MAX_DIGITOS_PELICULAS = 3;
-export function validateMovieRhythm(form: { frequency: any; selectedDays: any }): { error: 'ritmo' | 'dias' } | { frequency: number } {
+export const MARCA_SEMANAL = 'S';
+export type PeriodoRitmo = 'day' | 'week';
+
+// Texto del estado → { periodo, n } (n: solo dígitos, máximo 3).
+export function ritmoPeliculasDeTexto(texto: any): { periodo: PeriodoRitmo; n: string } {
+    const t = String(texto ?? '').trim();
+    const semanal = t.startsWith(MARCA_SEMANAL);
+    return { periodo: semanal ? 'week' : 'day', n: (semanal ? t.slice(1) : t).replace(/\D/g, '').slice(0, MAX_DIGITOS_PELICULAS) };
+}
+// { entrada, periodo } → texto del estado. Entrada del campo N: solo dígitos, máximo 3. Sin periodo
+// (o 'day'), el texto de siempre (solo dígitos); un período guardado ('week' / NULL) también sirve.
+export const textoDeRitmoPeliculas = (entrada: any, periodo: any = 'day'): string => {
+    const n = String(entrada ?? '').replace(/\D/g, '').slice(0, MAX_DIGITOS_PELICULAS);
+    return periodo === 'week' ? `${MARCA_SEMANAL}${n}` : n;
+};
+
+export function validateMovieRhythm(form: { frequency: any; selectedDays: any }): { error: 'ritmo' | 'dias' } | { frequency: number; rhythmPeriod?: PeriodoRitmo } {
     const t = String(form.frequency ?? '').trim();
-    if (!new RegExp(`^\\d{1,${MAX_DIGITOS_PELICULAS}}$`).test(t) || parseInt(t, 10) < 1) return { error: 'ritmo' };
+    const semanal = t.startsWith(MARCA_SEMANAL);
+    const n = semanal ? t.slice(1) : t;
+    if (!new RegExp(`^\\d{1,${MAX_DIGITOS_PELICULAS}}$`).test(n) || parseInt(n, 10) < 1) return { error: 'ritmo' };
+    // 7.7b2 (D6): en «N por semana» los días no se exigen ni se usan.
+    if (semanal) return { frequency: parseInt(n, 10), rhythmPeriod: 'week' };
     const dias = form.selectedDays;
     const hayDia = Array.isArray(dias) ? dias.length > 0 : !!dias && Object.values(dias).some((v) => Number(v) > 0);
     if (!hayDia) return { error: 'dias' };
-    return { frequency: parseInt(t, 10) };
+    return { frequency: parseInt(n, 10) };
 }
-// Entrada del campo N: solo dígitos, máximo 3.
-export const textoDeRitmoPeliculas = (entrada: any): string => String(entrada ?? '').replace(/\D/g, '').slice(0, MAX_DIGITOS_PELICULAS);
 
-// P11: badge de la tarjeta de la categoría.
-export function movieRhythmBadge(frequency: any): string {
+// P11: badge de la tarjeta de la categoría. 7.7b2 (D8): «N pelíc./semana» con el período semanal.
+export function movieRhythmBadge(frequency: any, rhythmPeriod: any = null): string {
     const f = Number(frequency) || 0;
-    return f > 0 ? `${f} pelíc./día` : 'Sin ritmo';
+    if (f <= 0) return 'Sin ritmo';
+    return rhythmPeriod === 'week' ? `${f} pelíc./semana` : `${f} pelíc./día`;
+}
+
+// 7.7b2 (D5): el lunes de la semana de `hoy` ('YYYY-MM-DD' local) y el inicio de un día local en
+// epoch ms (para contar las vistas desde el lunes con `watched_at`). Sin reloj: `hoy` es parámetro.
+export function inicioDeSemana(hoy: string): string {
+    const [y, m, d] = hoy.split('-').map(Number);
+    const fecha = new Date(y, m - 1, d, 12, 0, 0, 0);
+    const isoDow = fecha.getDay() === 0 ? 7 : fecha.getDay();
+    fecha.setDate(fecha.getDate() - (isoDow - 1));
+    return `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`;
+}
+export function inicioDelDiaMs(fecha: string): number {
+    const [y, m, d] = fecha.split('-').map(Number);
+    return new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
+}
+
+// 7.7b2 (D8): «1 película» / «N películas».
+export const cantidadPeliculas = (n: number): string => (n === 1 ? '1 película' : `${n} películas`);
+
+// 7.7b2 (D5, D8): estado del ritmo semanal para la cabecera y la tarjeta, a partir del resultado de
+// calculateBacklog con `semanal` y de las vistas de esta semana. Sin modo semanal → null (la pantalla
+// usa los textos de siempre).
+export type TonoRitmo = 'atraso' | 'adelanto' | 'aldia';
+export function estadoSemanal(calc: Row | null, vistasSemana: number): { texto: string; tono: TonoRitmo } | null {
+    if (!calc || !calc.semanal) return null;
+    const semana = `Esta semana: ${Number(vistasSemana) || 0} de ${calc.nSemana}`;
+    if (calc.backlogItems > 0) return { texto: `${semana} · Atraso: ${cantidadPeliculas(calc.backlogItems)}`, tono: 'atraso' };
+    if (calc.adelantoItems > 0) return { texto: `${semana} · Adelantado: ${cantidadPeliculas(calc.adelantoItems)}`, tono: 'adelanto' };
+    return { texto: `${semana} · Al día`, tono: 'aldia' };
 }
 
 // Acciones de la fila según la pestaña (el estado del título). Corrección de la 7.7b1 (D6 completa):
@@ -115,4 +169,11 @@ export const TEXTOS_PELICULAS = {
     errorRitmo: 'Las películas por día son obligatorias: un número entero de 1 o más.',
     errorDias: 'Elige al menos un día para ver películas.',
     ayudaRitmo: 'Cuenta solo los días marcados.',
+    // 7.7b2 (D8)
+    porDia: 'N por día',
+    porSemana: 'N por semana',
+    campoPorDia: 'Películas por día (N)',
+    campoPorSemana: 'Películas por semana (N)',
+    errorRitmoSemana: 'Las películas por semana son obligatorias: un número entero de 1 o más.',
+    ayudaRitmoSemana: 'De lunes a domingo. El atraso cuenta solo las semanas terminadas.',
 };

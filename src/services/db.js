@@ -692,6 +692,16 @@ class DatabaseService {
         }
     }
 
+    // Fase 7.7b2 (D5) — vistas de una categoría desde un instante (el lunes de esta semana), una consulta.
+    async getCategoryWatchedSince(categoryId, desdeMs) {
+        if (!this.db) await this.init();
+        try {
+            return ok({ total: await entertainment.getCategoryWatchedSince(categoryId, desdeMs) });
+        } catch (error) {
+            return failed('Error reading category week total:', error);
+        }
+    }
+
     // cycle_offset se escribe como valor absoluto (lee el actual dentro de la transacción).
     async restartSeries(seriesId, totalEpisodes) {
         if (!this.db) await this.init();

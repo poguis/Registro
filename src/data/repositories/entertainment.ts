@@ -2,7 +2,7 @@ import { getConnection, type Row } from '../db/connection';
 import { insertRow, updateRow, softDelete, softDeleteWhere, ownerOf } from './rows';
 import { deleteCategorySeries } from './series';
 import { getLocalDateString } from '../../services/backlogUtils';
-import { planRhythmChange, planStartDateChange, usesBlockSize, usesFrequency, type RhythmAction } from '../../entertainment/rhythm';
+import { planRhythmChange, planStartDateChange, usesBlockSize, usesFrequency, usesRhythmPeriod, type RhythmAction } from '../../entertainment/rhythm';
 import { canEditStartDate, decideResume } from '../../entertainment/category';
 
 // Categorías de entretenimiento (video/lectura), pausas e historial de cuotas.
@@ -20,10 +20,16 @@ const parseJson = (value: any, fallback: any) => {
 };
 
 // blockSize (Fase 7.7a2, D7): K de lectura, entero de 1 a 99; solo la manda el formulario de lectura.
+// rhythmPeriod (Fase 7.7b2, D1/D2): 'week' o 'day', solo lo manda el formulario de Películas.
 type CategoryInput = {
     name: string; type: string; startDate: string | null; daysOfWeek: any;
     frequency: number; seriesCount: number | null; description: string | null; blockSize?: number | null;
+    rhythmPeriod?: string | null;
 };
+
+// 7.7b2 (P4, P11): rhythm_period a guardar, solo en Películas: 'week' o NULL (= día; 'day' nunca se
+// escribe). En video y lectura no se escribe la columna.
+const storedRhythmPeriod = (data: CategoryInput): string | null => (data.rhythmPeriod === 'week' ? 'week' : null);
 
 // K a guardar al crear: en lectura la del formulario (por defecto 1); en video y películas, NULL (D7;
 // 7.7b1 P8).
@@ -46,6 +52,9 @@ export async function addEntertainmentCategory(userId: string, data: CategoryInp
     if (data.type === 'movie' && await liveMoviesCategory(userId)) throw new Error('Ya hay una categoría de Películas');
     const daysString = JSON.stringify(data.daysOfWeek);
     const blockSize = newBlockSize(data);
+    // 7.7b2: solo una categoría de Películas semanal escribe rhythm_period (en la categoría y en su
+    // período inicial); diaria, video y lectura quedan como antes (NULL).
+    const semanal = usesRhythmPeriod(data.type) && storedRhythmPeriod(data) === 'week' ? { rhythm_period: 'week' } : {};
     const categoryId = await insertRow('entertainment_categories', userId, {
         name: data.name,
         type: data.type,
@@ -55,6 +64,7 @@ export async function addEntertainmentCategory(userId: string, data: CategoryInp
         series_count: data.seriesCount,
         description: data.description,
         ...(blockSize !== null ? { block_size: blockSize } : {}),
+        ...semanal,
     });
     // Registro inicial de cuotas (7.4b: en lectura, con su frecuencia explícita; en video, NULL;
     // 7.7a2: en lectura también con su K explícita)
@@ -64,6 +74,7 @@ export async function addEntertainmentCategory(userId: string, data: CategoryInp
         start_date: data.startDate || getLocalDateString(),
         frequency: usesFrequency(data.type) ? data.frequency : null,
         ...(blockSize !== null ? { block_size: blockSize } : {}),
+        ...semanal,
     });
     return categoryId;
 }
@@ -102,6 +113,20 @@ export async function getCategoryWatchedTotal(categoryId: string): Promise<numbe
     return row ? row.n : 0;
 }
 
+// Fase 7.7b2 (D5): vistas de UNA categoría desde un instante (epoch ms; la pantalla pasa el inicio
+// local del lunes de esta semana): filas vivas de historial de sus series vivas con fecha ≥ desdeMs.
+export async function getCategoryWatchedSince(categoryId: string, desdeMs: number): Promise<number> {
+    const row = await db().getFirstAsync<Row>(
+        `SELECT COUNT(*) AS n FROM (
+             SELECT series_id, watched_at AS t FROM watch_history WHERE deleted_at IS NULL
+             UNION ALL SELECT series_id, read_at AS t FROM reading_history WHERE deleted_at IS NULL
+         ) h JOIN series s ON s.id = h.series_id
+         WHERE s.category_id = ? AND s.deleted_at IS NULL AND h.t >= ?`,
+        [categoryId, desdeMs]
+    );
+    return row ? row.n : 0;
+}
+
 export async function getEntertainmentCategories(userId: string): Promise<Row[]> {
     const categories = await db().getAllAsync<Row>(
         'SELECT * FROM entertainment_categories WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at DESC',
@@ -109,7 +134,7 @@ export async function getEntertainmentCategories(userId: string): Promise<Row[]>
     );
     if (categories.length === 0) return [];
     const quotasByCategory = groupBy(await db().getAllAsync<Row>(
-        `SELECT category_id AS _group, quotas, start_date, end_date, frequency, block_size FROM entertainment_quotas_history
+        `SELECT category_id AS _group, quotas, start_date, end_date, frequency, block_size, rhythm_period FROM entertainment_quotas_history
          WHERE category_id IN (${CATEGORY_IDS}) AND deleted_at IS NULL ORDER BY category_id, start_date ASC, rowid ASC`,
         [userId]
     ), '_group');
@@ -181,7 +206,7 @@ export async function getQuotaHistory(categoryId: string): Promise<Row[]> {
 
 // Períodos vivos del historial de ritmo de una categoría, por fecha de inicio.
 const livePeriods = (categoryId: string) => db().getAllAsync<Row>(
-    `SELECT id, quotas, start_date, end_date, frequency, block_size FROM entertainment_quotas_history
+    `SELECT id, quotas, start_date, end_date, frequency, block_size, rhythm_period FROM entertainment_quotas_history
      WHERE category_id = ? AND deleted_at IS NULL ORDER BY start_date ASC, rowid ASC`,
     [categoryId]
 );
@@ -220,7 +245,10 @@ export async function updateEntertainmentCategory(id: string, data: CategoryInpu
         await applyRhythmActions(id, current.user_id, planRhythmChange({
             periods: await livePeriods(id),
             category: { ...current, type: data.type },
-            next: { quotas: data.daysOfWeek, frequency: data.frequency, blockSize: usesBlockSize(data.type) ? data.blockSize : undefined },
+            next: {
+                quotas: data.daysOfWeek, frequency: data.frequency, blockSize: usesBlockSize(data.type) ? data.blockSize : undefined,
+                ...(usesRhythmPeriod(data.type) ? { rhythmPeriod: storedRhythmPeriod(data) ?? 'day' } : {}),
+            },
             today,
         }));
     }
@@ -228,6 +256,8 @@ export async function updateEntertainmentCategory(id: string, data: CategoryInpu
     // viene; el historial decide la de cada día.
     const kValues: Row = {};
     if (usesBlockSize(data.type) && data.blockSize !== undefined && data.blockSize !== null) kValues.block_size = data.blockSize;
+    // 7.7b2 (D7, P4): en Películas la categoría guarda el período desde mañana ('week' o NULL).
+    if (usesRhythmPeriod(data.type)) kValues.rhythm_period = storedRhythmPeriod(data);
     await updateRow('entertainment_categories', id, {
         name: data.name,
         type: data.type,

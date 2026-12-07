@@ -483,8 +483,9 @@ seccion(`8. Migración 9 sobre una BD v8 de la app 1.4.7 (${REF_VIEJA})`);
         caso: 'v8 con datos → v9',
         // 7.7a2 (cambio declarado): al abrir también corre la migración 10 (copia pre-migracion-v10 y
         // LATEST_VERSION 10); lo de la migración 9 no cambia. 7.7b1 (cambio declarado): también la 11
-        // (copia pre-migracion-v11 y LATEST_VERSION 11).
-        esperado: { uv8: 8, falla: { abre: false, uv: 8, col: false, notnull: null, def: null }, migra: { uv: 11, col: true, notnull: 1, def: '0' }, copia: ['pre-migracion-v9', 'pre-migracion-v10', 'pre-migracion-v11'], conteosIguales: true, marcas: [0, 0], outboxSinCambios: true, latest: 11 },
+        // (copia pre-migracion-v11 y LATEST_VERSION 11). 7.7b2 (cambio declarado): también la 12
+        // (copia pre-migracion-v12 y LATEST_VERSION 12).
+        esperado: { uv8: 8, falla: { abre: false, uv: 8, col: false, notnull: null, def: null }, migra: { uv: 12, col: true, notnull: 1, def: '0' }, copia: ['pre-migracion-v9', 'pre-migracion-v10', 'pre-migracion-v11', 'pre-migracion-v12'], conteosIguales: true, marcas: [0, 0], outboxSinCambios: true, latest: 12 },
         obtenido: { uv8, falla: { abre: abrio, ...estado(falla) }, migra: estado(migra), copia: copias, conteosIguales: !!p9 && Object.keys(p9.before).every((k) => p9.before[k] === p9.after[k]), marcas, outboxSinCambios: outboxN === outboxV8, latest: LATEST_VERSION },
     }]);
     await dev.svc.db.closeAsync();
@@ -503,8 +504,8 @@ seccion(`8. Migración 9 sobre una BD v8 de la app 1.4.7 (${REF_VIEJA})`);
         const meta = JSON.parse(readFileSync(bk.json.path, 'utf8')).meta;
         return { ok: res.status === 0 && /Respaldo válido/.test(res.stdout), uv: meta.userVersion };
     };
-    // 7.7a2 (cambio declarado): la copia migrada queda en la versión vigente (10); 7.7b1: 11.
-    tabla('validar-respaldo', [{ caso: 'respaldos v8 y v8 migrada a la vigente', esperado: [{ ok: true, uv: 8 }, { ok: true, uv: 11 }], obtenido: [await validar(v8b, 'v8'), await validar(migra2, 'v9')] }]);
+    // 7.7a2 (cambio declarado): la copia migrada queda en la versión vigente (10); 7.7b1: 11; 7.7b2: 12.
+    tabla('validar-respaldo', [{ caso: 'respaldos v8 y v8 migrada a la vigente', esperado: [{ ok: true, uv: 8 }, { ok: true, uv: 12 }], obtenido: [await validar(v8b, 'v8'), await validar(migra2, 'v9')] }]);
 }
 
 // =============================================================================================

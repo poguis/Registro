@@ -22,12 +22,15 @@ export const COLUMNS: Record<string, Record<string, Kind>> = {
     services: { name: 'text', type: 'text', status: 'text', original_value: 'money', additional_value: 'money', total_value: 'money' },
     // block_size (Fase 7.7a2, migración local 10 / Supabase 20261201000100): K de lectura («capítulos
     // seguidos de cada obra», 1–99); NULL en video y en las categorías de antes (= 1).
-    entertainment_categories: { name: 'text', type: 'text', start_date: 'date', days_of_week: 'days_of_week', frequency: 'int', series_count: 'int', description: 'text', block_size: 'int' },
+    // rhythm_period (Fase 7.7b2, migración local 12 / Supabase 20261207000100): 'week' en una categoría de
+    // Películas «N por semana»; NULL = 'day' (todas las de antes, video y lectura).
+    entertainment_categories: { name: 'text', type: 'text', start_date: 'date', days_of_week: 'days_of_week', frequency: 'int', series_count: 'int', description: 'text', block_size: 'int', rhythm_period: 'text' },
     entertainment_pauses: { category_id: 'uuid', pause_start: 'date', pause_end: 'date' },
     // frequency (Fase 7.4b, migración local 6 / Supabase 20261121000100): frecuencia de lectura del período; NULL en video
     // y en los períodos de lectura de antes (= la de la categoría).
     // block_size (Fase 7.7a2): K del período; NULL = la de la categoría (se congela al cerrarse).
-    entertainment_quotas_history: { category_id: 'uuid', quotas: 'json_object', start_date: 'date', end_date: 'date', frequency: 'int', block_size: 'int' },
+    // rhythm_period (Fase 7.7b2): período del ritmo del período del historial; NULL = 'day' SIEMPRE.
+    entertainment_quotas_history: { category_id: 'uuid', quotas: 'json_object', start_date: 'date', end_date: 'date', frequency: 'int', block_size: 'int', rhythm_period: 'text' },
     // Fase 7.5: backlog va ANTES que series (series.backlog_id → backlog) para que el push suba el
     // título antes que la serie y el pull lo baje antes. subtype (migración local 7 / Supabase
     // 20261122000100): subtipo de lectura 'book' | 'comic' | 'manga'; NULL fuera de lectura.

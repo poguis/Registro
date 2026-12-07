@@ -34,7 +34,7 @@ Estado al cerrar la Fase 6 (2026-11-11, commit `f97227f`), actualizado al cerrar
 - **Datos anteriores:** al cerrar la 7.5 el usuario borró desde la app todos los datos de prueba (las categorías de la 7.4b —"Video 7.4b", "Lectura 7.4b"— y de la 7.5, sus series y todo Pendiente, incluido `[prueba F6.3]`). Sus tombstones quedan. Sigue el tombstone "Venta" en `finance_categories` (6.6). El usuario sintético de la 6.2 se borró (cascade verificado).
 
 ### Versiones y commits
-- `app.json`: `versionName` 1.4.16, `versionCode` 30 (corrección de la 7.7b1; en Registro Dev; producción sigue en 1.4.12 / 26). Para cada APK que se vaya a instalar, subir los dos (las versiones no pueden bajar).
+- `app.json`: `versionName` 1.4.17, `versionCode` 31 (7.7b2, aplicada en la 7.7b2, pendiente de verificación en Registro Dev; Registro Dev sigue en la 1.4.16 / 30 hasta el APK dev; producción sigue en 1.4.12 / 26). Para cada APK que se vaya a instalar, subir los dos (las versiones no pueden bajar).
 - Expo SDK 54 (`expo` 54.0.38), React Native 0.81.5, `expo-sqlite` 16.0.10 (SQLite 3.50.3, sin modo de solo lectura), auth-js 2.118.
 - Commits de la Fase 6:
   - `97fb9b6` / `ceed19b` (6.1)
@@ -92,6 +92,7 @@ Estado al cerrar la Fase 6 (2026-11-11, commit `f97227f`), actualizado al cerrar
   - 7.7a1 (`a3cc3bb`, 1.4.13 / vc 27): lectura por capítulos, ritmo en dos modos, D5, límite único y C-f. **Sin SQL.**
   - 7.7a2 (`76fbe97`, 1.4.14 / vc 28; verificada en Registro Dev): bloque K y obra «completa». **Con SQL:** la migración 9 de Supabase, `supabase/migrations/20261201000100_bloque_k.sql` (orden: aplicarla y verificarla con `supabase/verificar-fase7-7a2.sql`, 11/11, en Poguis justo antes del `install -r`), y la migración local 10, que corre sola al abrir la app.
   - 7.7b1 (`5e139b1` + corrección `3b8f556`, **1.4.16 / vc 30**; verificada en Registro Dev; la 1.4.15 / vc 29 quedó solo en Dev y producción pasa directo a la 1.4.16): Películas con ritmo. **Con SQL:** la migración 10 de Supabase, `supabase/migrations/20261203000100_tipo_peliculas.sql` (después de la 9; aplicarla y verificarla con `supabase/verificar-fase7-7b1.sql`, 6/6, en Poguis justo antes del `install -r`), y la migración local 11, que corre sola al abrir la app y reconstruye `entertainment_categories` (excepción aprobada el 2026-12-03, DECISIONES.md, Datos locales). **Respaldo de archivo permanente antes del `install -r` (como en la 6.7), por la migración local 11.** Compatibilidad a: la sync de la 1.4.14 LANZA el error del CHECK al recibir una categoría `'movie'` (como el hallazgo de la FK seasons → series, §3 punto 10: sin `last_error`, solo un registro en la consola) y deja de bajar las tablas siguientes hasta actualizarla; no se pierde nada. Producción 1.4.12 no se ve afectada mientras Poguis no reciba la migración 10.
+  - 7.7b2 (**aplicada en la 7.7b2, pendiente de verificación en Registro Dev**; sin commit todavía; **1.4.17 / vc 31**): Películas «N por semana», atraso por semanas cerradas y «Esta semana: X de N»; con ella se cierra la 7.7. **Con SQL:** la migración 11 de Supabase, `supabase/migrations/20261207000100_ritmo_semanal.sql` (después de la 9 y la 10, en ese orden; aplicarla y verificarla con `supabase/verificar-fase7-7b2.sql`, 9/9, en Poguis justo antes del `install -r`), y la migración local 12, que corre sola al abrir la app (aditiva: `rhythm_period` en `entertainment_categories` y `entertainment_quotas_history`). Si la 7.7b2 se cierra, producción pasa directo a la 1.4.17 / vc 31 (un solo APK con todo). **P10 (compatibilidad a):** la 1.4.16 contra un servidor con la migración 11 la tolera (ignora la columna y no la pisa), pero vería una categoría semanal como «N por día» (solo visual, sin pérdida). El día de producción no queda ninguna app vieja (un solo APK con todo).
 - **Dev siempre antes que producción.** Los experimentos van contra Registro Dev; nunca un APK de producción en un emulador con datos de prueba.
 - **Protocolo de instalación en producción:**
   1. respaldo "antes" desde la app;
@@ -1059,3 +1060,48 @@ Primera parte de la 7.7b: una sola categoría de Películas, «Empezar» / «Vis
 - **Producción: pendiente** (regla del 2026-12-01). En la lista viva de §2 va la 1.4.16 / vc 30 (la 1.4.15 queda solo en Dev), con la migración 10 de Supabase y el respaldo de archivo permanente por la migración local 11.
 - **Datos de prueba: SE CONSERVAN para la 7.7b2** (los títulos de película de prueba, la etiqueta «Acción» y la categoría «Películas 7.7b1 cuatro»; §1).
 - **Siguiente:** la **7.7b2** («N por semana»).
+
+## 22. Fase 7.7b2 — Películas «N por semana» [EN CURSO: etapa A; aplicada en la 7.7b2, pendiente de verificación en Registro Dev]
+- **Qué es:** el modo «N por semana» de Películas (D1–D8, P1–P12 y los ajustes 1–3 de la aprobación; `claude/DISENO-ENTRETENIMIENTO.md`, Decisiones de la 7.7b2): `rhythm_period` ('week' o NULL = día) en la categoría y en sus períodos, la meta por semanas cerradas (N/7 por día no pausado hasta el último domingo cerrado, fracciones exactas, solo el total con piso) y «Esta semana: X de N · Atraso / Adelantado: K películas» o «· Al día». Con ella se cierra la 7.7.
+- **Esquema:** migración local 12 (aditiva, `pre-migracion-v12`) y la 11.ª de Supabase, `20261207000100_ritmo_semanal.sql` (CHECK NULL / 'day' / 'week'; privilegios reafirmados sin cambio), con `supabase/verificar-fase7-7b2.sql` (9 filas; sin la migración, las filas 1–4 salen false). **El usuario la aplica en Registro Dev antes del APK dev 1.4.17 / vc 31**; Poguis, el día del APK de producción, después de la 9.ª y la 10.ª (§2).
+- **Desviación declarada (aprobada):** el modo semanal va en el texto de `frequency` del formulario con el prefijo «S» (`MARCA_SEMANAL`), sin un estado `rhythmPeriod` nuevo.
+- **Pruebas en la PC (etapa A, sin commit):** `probar-fase7-7b2` (nueva) **48 OK**. Todas las suites, en serie y con `probar-fase4` sola:
+
+    | Suite | OK | Suite | OK |
+    |---|---|---|---|
+    | fase0 | 22 | 7-2 | 17 |
+    | fase1 | 103 | 7-3 | 11 (0 diferencias) |
+    | dryrun1 | 60 | 7-4a | 35 |
+    | fase2 | 63 | 7-4b | 24 |
+    | fase3 | 104 | 7-5 | 61 |
+    | fase4 | 88 | 7-5b1 | 51 |
+    | fase5 | 35 | 7-5b2a | 33 |
+    | fase6 | 13 | 7-5b2b | 24 |
+    | 6-2 | 47 | 7-5c | 37 |
+    | 6-5 | 45 | 7-6a | 44 |
+    | 6-6 | 29 | 7-6b | 64 |
+    | 6-7 | 39 | 7-6c | 30 |
+    | 7-1 | 25 | 7-7a1 | 32 |
+    | tema | 58 | 7-7a2 | 46 |
+    | date | 24 | 7-7b1 | **59** |
+    | | | **7-7b2** | **48** |
+
+  - **Ajustes de arnés declarados** (solo en `scripts/`; los conteos no cambian salvo 7-7b1, de 58 a 59):
+    - fase2: 11 archivos de migración;
+    - fase3: la huella de «15 tablas idénticas» ignora `rhythm_period` cuando es NULL (como `block_size`), y la versión 1.4.17 / 31;
+    - 6-5: la comparación con `f3772d9` excluye ÚNICAMENTE `quotas_history[].rhythm_period`, y aparte comprueba que es NULL en todas las filas;
+    - 7-5b1, 7-6a y 7-7a2: la vigente es 12, y las copias llegan hasta `pre-migracion-v12`;
+    - 7-7b1:
+      - vigente 12: en los eventos del runner (al final, `copia pre-migracion-v12` + `withExclusiveTransactionAsync`), en el runner del fixture (9 exclusivas: 3–10 y 12), en `init()`, en `validar-respaldo` y en los 7 fixtures;
+      - la comparación de la 11 quita solo `rhythm_period` (filas y CREATE TABLE) y comprueba aparte que vale NULL;
+      - la Supabase 10 pasa a ser la 10.ª de 11 (la última es la 11.ª);
+      - la estática g compara el par de commits `5e139b1..3b8f556`;
+      - la versión pasa a «al menos 1.4.16 / 30»;
+      - una tabla nueva en compatibilidad b (la 59.ª);
+    - tema: migraciones locales 1–12 y 11 archivos de Supabase.
+  - **Desviación declarada del arnés (7-7b1):** el «servidor viejo» de la suite tiene todas las migraciones menos la 10.ª, o sea, la 11.ª sin la 10.ª, una combinación que no existe en la realidad. Se acepta para aislar el CHECK de `type`.
+    - Esa tabla nueva de compatibilidad b comprueba que el bloqueo de `entertainment_categories` viene de `entertainment_categories_type_check` y no de una columna faltante (42703 / PGRST204).
+    - El pedido del usuario la nombraba «compatibilidad a», pero el servidor sin la 10.ª es el de la b. La a usa el servidor completo y solo cambia `uv` 11 → 12 tras actualizar.
+  - **Herramientas:** `npx expo-doctor` 18/18; `npx expo export --platform android` sin errores (bundle de 3,51 MB al scratchpad); `escanear-historial` (CRÍTICOS 0 · ALTOS 0 · informativos 0) y `verificar-secretos` (SIN SECRETOS) en 0; `git diff --stat` = `git diff --ignore-cr-at-eol --stat`.
+- **P10 (compatibilidad a):** la 1.4.16 contra un servidor con la migración 11 la tolera (no ve la columna y no la pisa), pero vería una categoría semanal como «N por día». El día de producción no queda ninguna app vieja (un solo APK con todo).
+- **Datos de prueba de la 7.7b1:** siguen en Registro Dev para las pruebas de la 7.7b2 (§1).

@@ -16,6 +16,9 @@ import { textoDeBloque, textoDeBloqueGuardado, validateBlockSize, blockBadge, MA
 // Fase 7.7b1 (O14; D2, D11, P4, P6): categoría de Películas (una sola viva), «N por día» con días, sin
 // límite ni K; el tipo no se cambia al editar.
 import { validateMovieRhythm, textoDeRitmoPeliculas, movieRhythmBadge, categoryTypeOptions, isDuplicateMoviesCategory, TEXTOS_PELICULAS, MAX_DIGITOS_PELICULAS } from '../entertainment/category';
+// Fase 7.7b2 (D1–D8): «N por semana» en Películas (mismo estado `frequency`, con «S» delante), sin
+// días; la tarjeta muestra «Esta semana: X de N» y el saldo en películas.
+import { ritmoPeliculasDeTexto, estadoSemanal, inicioDeSemana, inicioDelDiaMs } from '../entertainment/category';
 import HojaConTeclado, { ScrollDeHoja } from '../components/HojaConTeclado';
 
 const DAYS = [
@@ -175,6 +178,23 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
     // Recarga si la sync trae cambios del servidor (sin tocar formularios, filtros ni scroll).
     useSyncRefresh(() => fetchCategories());
 
+    // 7.7b2 (D5, P7): vistas de esta semana (desde el lunes, fecha local) de cada categoría de Películas
+    // con el período de hoy semanal; una lectura aparte, después de cada carga de las categorías.
+    const [semanaPorCategoria, setSemanaPorCategoria] = useState({});
+    const cargarSemanas = async (lista) => {
+        const hoy = new Date();
+        const semanales = (lista || []).filter((c) => c.type === 'movie' && calculateBacklog(c, c.totalWatched, hoy)?.semanal);
+        const desde = inicioDelDiaMs(inicioDeSemana(getLocalDateString(hoy)));
+        const pares = await Promise.all(semanales.map(async (c) => {
+            const r = await db.getCategoryWatchedSince(c.id, desde);
+            return [c.id, r && r.success ? r.total : 0];
+        }));
+        setSemanaPorCategoria(Object.fromEntries(pares));
+    };
+    useEffect(() => {
+        cargarSemanas(categories);
+    }, [categories]);
+
     const openModal = (item = null) => {
         if (item) {
             setIsEditing(true);
@@ -197,7 +217,8 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
             } catch (e) { console.error("Error parsing days", e); }
             setSelectedDays(days);
 
-            setFrequency(String(item.frequency || ''));
+            // 7.7b2: una categoría de Películas semanal abre en «N por semana» («S» delante de N).
+            setFrequency(item.type === 'movie' && item.rhythm_period === 'week' ? textoDeRitmoPeliculas(item.frequency || '', 'week') : String(item.frequency || ''));
             setSeriesCount(String(item.series_count || ''));
             setDescription(item.description || '');
             setBlockSize(textoDeBloqueGuardado(item.block_size)); // 7.7a2: NULL → «1» (P6)
@@ -254,9 +275,10 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
             if (ritmo.error === 'dias') { informar('Error', 'Elige al menos un día de lectura.'); return; }
         }
         // 7.7b1 (D11): Películas, «N por día» (N entero ≥ 1) y al menos un día (orden nombre → ritmo → días).
+        // 7.7b2 (D6): en «N por semana», sin días.
         if (type === 'movie') {
             ritmo = validateMovieRhythm({ frequency, selectedDays });
-            if (ritmo.error === 'ritmo') { informar('Error', TEXTOS_PELICULAS.errorRitmo); return; }
+            if (ritmo.error === 'ritmo') { informar('Error', ritmoPeliculasDeTexto(frequency).periodo === 'week' ? TEXTOS_PELICULAS.errorRitmoSemana : TEXTOS_PELICULAS.errorRitmo); return; }
             if (ritmo.error === 'dias') { informar('Error', TEXTOS_PELICULAS.errorDias); return; }
         }
         // 7.7a2 (D7): K, después de los días (orden nombre → límite → ritmo → días → bloque).
@@ -275,7 +297,9 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
             seriesCount: type === 'movie' ? null : validation.seriesCount, // 7.7b1 (P8): sin límite
             description,
             // 7.7a2: K solo en lectura (en video el dato queda igual que antes).
-            ...(bloque ? { blockSize: bloque.blockSize } : {})
+            ...(bloque ? { blockSize: bloque.blockSize } : {}),
+            // 7.7b2 (D1): el período del ritmo, solo en Películas.
+            ...(type === 'movie' ? { rhythmPeriod: ritmo.rhythmPeriod || 'day' } : {})
         };
 
         let result;
@@ -366,6 +390,13 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
         const calc = calculateBacklog(item, item.totalWatched);
         // 7.7b1 (P4): una categoría de Películas duplicada (la sync trajo dos) solo se puede borrar.
         const duplicada = isDuplicateMoviesCategory(item, categories);
+        // 7.7b2 (D5, D8): con el período de hoy semanal, «Esta semana: X de N · …» (null en lo demás).
+        const semanal = estadoSemanal(calc, semanaPorCategoria[item.id] || 0);
+        const tonoSemanal = !semanal ? null
+            : semanal.tono === 'atraso' ? { fg: theme.behindFg, bg: theme.behindBg }
+                : semanal.tono === 'adelanto' ? { fg: theme.aheadFg, bg: theme.aheadBg } : { fg: theme.okFg, bg: theme.okBg };
+        // 7.7b2 (D6): en una categoría de Películas semanal (desde mañana) los días no se muestran.
+        const sinDias = item.type === 'movie' && item.rhythm_period === 'week';
 
         return (
             <TouchableOpacity
@@ -445,7 +476,7 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
                                         </View>
                                     ))}
                                 </View>
-                            ) : (
+                            ) : sinDias ? null : (
                                 <View style={[styles.badge, { backgroundColor: theme.tones.verde.bg }]}>
                                     <Text style={styles.badgeIcon}>{item.type === 'video' ? '📺' : '📆'}</Text>
                                     <Text style={[styles.badgeText, { color: theme.tones.verde.fg }]} numberOfLines={1}>
@@ -496,7 +527,7 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
                                 <View style={[styles.badge, { backgroundColor: theme.tones.morado.bg }]}>
                                     <Text style={styles.badgeIcon}>⏱️</Text>
                                     <Text style={[styles.badgeText, { color: theme.tones.morado.fg }]} numberOfLines={1}>
-                                        {movieRhythmBadge(item.frequency)}
+                                        {movieRhythmBadge(item.frequency, item.rhythm_period)}
                                     </Text>
                                 </View>
                             )}
@@ -506,8 +537,17 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
                             <Text style={[styles.duplicadaText, { color: theme.behindFg }]}>{TEXTOS_PELICULAS.duplicada}</Text>
                         )}
 
+                        {/* 7.7b2 (D5, D8, P9): Películas semanal, en 2 líneas. */}
+                        {semanal && (
+                            <View style={[styles.calcResult, { backgroundColor: tonoSemanal.bg }]}>
+                                <Text numberOfLines={2} ellipsizeMode="tail" style={[styles.calcText, { color: tonoSemanal.fg, fontFamily: FONT.bold }]}>
+                                    {semanal.texto}
+                                </Text>
+                            </View>
+                        )}
+
                         {/* Calculation Result */}
-                        {calc && (
+                        {calc && !semanal && (
                             <View style={[styles.calcResult, { backgroundColor: calc.adelantoItems > 0 ? theme.aheadBg : (calc.diffDays <= 0 && calc.backlogItems <= 0) ? theme.okBg : theme.behindBg }]}>
                                 <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.calcText, (calc.diffDays <= 0 && calc.backlogItems <= 0 && calc.adelantoItems <= 0) && { color: theme.okFg, fontFamily: FONT.bold }, calc.adelantoItems > 0 && { color: theme.aheadFg, fontFamily: FONT.bold }]}>
                                     {calc.adelantoItems > 0
@@ -667,7 +707,7 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
                                         ))}
                                     </View>
                                 </>
-                            ) : (
+                            ) : (type === 'movie' && ritmoPeliculasDeTexto(frequency).periodo === 'week') ? null : (
                                 <>
                                     <Text style={[styles.label, { color: theme.ink }]}>Días</Text>
                                     <View style={styles.daysContainer}>
@@ -746,20 +786,43 @@ export default function SeriesAnimeScreen({ user, onBack, onNavigateDetail, onNa
                                 </>
                             )}
 
-                            {/* 7.7b1 (D11): Películas, solo «N por día» (dígitos, máximo 3), con días. */}
+                            {/* 7.7b1 (D11): Películas, «N por día» (dígitos, máximo 3), con días. 7.7b2 (D1, D6,
+                                D8): o «N por semana», sin días. El período va en el mismo estado `frequency`
+                                (ritmoPeliculasDeTexto / textoDeRitmoPeliculas): cambiar de modo conserva N. */}
                             {type === 'movie' && (
                                 <>
-                                    <Text style={[styles.label, { color: theme.ink }]}>Películas por día (N)</Text>
+                                    <Text style={[styles.label, { color: theme.ink }]}>Ritmo</Text>
+                                    <View style={styles.typeContainer}>
+                                        <TouchableOpacity
+                                            accessibilityRole="button"
+                                            accessibilityState={{ selected: ritmoPeliculasDeTexto(frequency).periodo === 'day' }}
+                                            style={[styles.typeButton, styles.ritmoButton, ritmoPeliculasDeTexto(frequency).periodo === 'day' && styles.typeButtonActive]}
+                                            onPress={() => setFrequency(textoDeRitmoPeliculas(ritmoPeliculasDeTexto(frequency).n, 'day'))}
+                                        >
+                                            <Text style={[styles.typeText, ritmoPeliculasDeTexto(frequency).periodo === 'day' && styles.typeTextActive]} numberOfLines={1}>{TEXTOS_PELICULAS.porDia}</Text>
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            accessibilityRole="button"
+                                            accessibilityState={{ selected: ritmoPeliculasDeTexto(frequency).periodo === 'week' }}
+                                            style={[styles.typeButton, styles.ritmoButton, ritmoPeliculasDeTexto(frequency).periodo === 'week' && styles.typeButtonActive]}
+                                            onPress={() => setFrequency(textoDeRitmoPeliculas(ritmoPeliculasDeTexto(frequency).n, 'week'))}
+                                        >
+                                            <Text style={[styles.typeText, ritmoPeliculasDeTexto(frequency).periodo === 'week' && styles.typeTextActive]} numberOfLines={1}>{TEXTOS_PELICULAS.porSemana}</Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                    <Text style={[styles.label, { color: theme.ink }]}>
+                                        {ritmoPeliculasDeTexto(frequency).periodo === 'week' ? TEXTOS_PELICULAS.campoPorSemana : TEXTOS_PELICULAS.campoPorDia}
+                                    </Text>
                                     <TextInput
                                         style={[styles.input, { backgroundColor: theme.raised, color: theme.ink, borderColor: theme.line }]}
                                         placeholder="N (mínimo 1)"
                                         placeholderTextColor={theme.muted}
                                         keyboardType="number-pad"
                                         maxLength={MAX_DIGITOS_PELICULAS}
-                                        value={textoDeRitmoPeliculas(frequency)}
-                                        onChangeText={(val) => setFrequency(textoDeRitmoPeliculas(val))}
+                                        value={ritmoPeliculasDeTexto(frequency).n}
+                                        onChangeText={(val) => setFrequency(textoDeRitmoPeliculas(val, ritmoPeliculasDeTexto(frequency).periodo))}
                                     />
-                                    <Text style={styles.hintText}>{TEXTOS_PELICULAS.ayudaRitmo}</Text>
+                                    <Text style={styles.hintText}>{ritmoPeliculasDeTexto(frequency).periodo === 'week' ? TEXTOS_PELICULAS.ayudaRitmoSemana : TEXTOS_PELICULAS.ayudaRitmo}</Text>
                                 </>
                             )}
 
