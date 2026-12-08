@@ -3,6 +3,7 @@ import { insertRow, updateRow, reviveRow, softDelete, softDeleteWhere, ownerOf }
 import { addHistoryRows, removeLatestHistoryRows, latestHistoryRowId, removeHistoryRowById, type HistoryKind } from './history';
 import { titleStatusFor, reconcileInput, isCompatible, checkSubtype, type NewTitle } from '../../entertainment/link';
 import { snapshotOf, undoCheck, type MarkUndo } from '../../entertainment/undo';
+import { checkExterno, columnasExternas } from '../../entertainment/externalSearch';
 
 // Series (video y lectura) y sus temporadas.
 
@@ -70,11 +71,15 @@ export async function setLinkedBacklogTitle(backlogId: string | null | undefined
 
 // Título nuevo creado desde Series/Lectura (D8): nace en Pendiente y la serie lo pasa a Mirando
 // (o Terminado) al insertarse (insertSeriesRow → reflectLinkedBacklogStatus).
+// Fase 7.8a: con newTitle.externo (resultado de «Buscar en internet»), escribe además las 4 columnas
+// en el mismo insertRow (validadas con checkExterno, como en Pendiente); sin él, la fila es la de antes.
 async function insertLinkedBacklogTitle(userId: string, title: string, newTitle: NewTitle): Promise<string> {
     if (!checkSubtype(newTitle.type, newTitle.subtype)) throw new Error('Subtipo de lectura no válido');
+    const externo = checkExterno(newTitle.type, newTitle.subtype, newTitle.externo);
     return insertRow('backlog', userId, {
         type: newTitle.type, title, status: 'Pendiente', year: null, format: '24 min',
         start_year: newTitle.start_year ?? null, end_year: null, franchise: 'Otros', subtype: newTitle.subtype ?? null,
+        ...(externo ? columnasExternas(externo) : {}),
     });
 }
 

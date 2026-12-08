@@ -52,6 +52,7 @@ const motorDetalle = await import('../src/entertainment/seriesDetail.ts');
 // Fase 7.5: el motor del vínculo con Pendiente se inyecta igual que los demás; el formulario de serie
 // arranca sin vínculo (link null), como una serie de la 1.3.9 (mecanismo: CASOS no cambia por esto).
 const motorVinculo = await import('../src/entertainment/link.ts');
+const { DEPS_BUSQUEDA } = await import('./lib/deps-busqueda.mjs'); // 7.8a: dependencias nuevas de handleSave (sin metadatos)
 // 7.7a2 (ajuste de arnés declarado): el estado nuevo de los formularios (blockSize, readWhole) y la
 // categoría que leen las colocaciones de lectura (null → K = 1, lo de antes).
 const FORM_SIN_VINCULO = { link: null, newType: null, newStartYear: '', blockSize: '1', setBlockSize: () => {}, readWhole: false, setReadWhole: () => {}, category: null, currentCategory: null };
@@ -74,7 +75,7 @@ const tabla = (titulo, filas) => {
 const seccion = (t) => console.log(`\n== ${t} ==`);
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...motorVinculo, ...FORM_SIN_VINCULO, ...deps });
+const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...motorVinculo, ...FORM_SIN_VINCULO, ...DEPS_BUSQUEDA, ...deps });
 
 const VARIANTES = {
     video: {

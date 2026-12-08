@@ -806,6 +806,17 @@ class DatabaseService {
         }
     }
 
+    // Fase 7.8a (P3 / A8): títulos vivos del mismo tipo con la misma fuente e id externos («Ya está en
+    // Pendiente»), sin el propio título al editar. Solo lectura (no va en QUEUED_MUTATIONS).
+    async findBacklogByExternal(userId, type, source, externalId, excludeId = null) {
+        if (!this.db) await this.init();
+        try {
+            return ok({ data: await backlog.findBacklogByExternal(userId, type, source, externalId, excludeId) });
+        } catch (error) {
+            return failed('Error findBacklogByExternal:', error);
+        }
+    }
+
     // Fase 7.5b1: tagFilter ({ keys, none }, E8) reemplaza al filtro de franquicia.
     async getBacklogItems(userId, type, status = null, sortBy = 'title', order = 'ASC', tagFilter = null, subtype = 'Todos') {
         if (!this.db) await this.init();

@@ -56,6 +56,7 @@ const { toRemote, fromRemote, NATURAL_KEYS } = await import('../src/sync/mapping
 const { linkLocalAccount } = await import('../src/data/db/linkAccount.ts');
 const T = await import('../src/entertainment/tags.ts');
 const link = await import('../src/entertainment/link.ts');
+const { DEPS_BUSQUEDA } = await import('./lib/deps-busqueda.mjs'); // 7.8a: dependencias nuevas de handleAddItem (sin metadatos)
 
 let fallas = 0, total = 0;
 const check = (nombre, ok, detalle = '') => {
@@ -139,7 +140,7 @@ async function entorno(uid = UID) {
 }
 
 // Funciones reales de BacklogScreen con sus dependencias.
-const instanciar = (nombre, deps) => instanciarPantalla(extraer(PANT, nombre), { ...T, ...link, ...deps });
+const instanciar = (nombre, deps) => instanciarPantalla(extraer(PANT, nombre), { ...T, ...link, ...DEPS_BUSQUEDA, ...deps });
 
 // =============================================================================================
 seccion('1. Módulo puro (src/entertainment/tags.ts)');
@@ -538,7 +539,7 @@ seccion(`9. Migración 8 sobre una BD v7 de la app 1.4.1 (${REF_VIEJA}); vincula
         // 7.7a2 (cambio declarado): también corre la 10 (copia pre-migracion-v10, LATEST_VERSION 10).
         // 7.7b1 (cambio declarado): también corre la 11 (copia pre-migracion-v11, LATEST_VERSION 11).
         // 7.7b2 (cambio declarado): también corre la 12 (copia pre-migracion-v12, LATEST_VERSION 12).
-        esperado: { uv7: 7, falla: { abre: false, uv: 7, tabla: false, col: false }, migra: { uv: LATEST_VERSION, tabla: true, col: true }, copia: ['pre-migracion-v8', 'pre-migracion-v9', 'pre-migracion-v10', 'pre-migracion-v11', 'pre-migracion-v12'], conteosIguales: true, vaciaTrasMigrar: 0, unique: 1, tagsNulos: 0, outboxSinCambios: true, franquiciaIntacta: 'Marvel', latest: 12 },
+        esperado: { uv7: 7, falla: { abre: false, uv: 7, tabla: false, col: false }, migra: { uv: LATEST_VERSION, tabla: true, col: true }, copia: ['pre-migracion-v8', 'pre-migracion-v9', 'pre-migracion-v10', 'pre-migracion-v11', 'pre-migracion-v12', 'pre-migracion-v13'], conteosIguales: true, vaciaTrasMigrar: 0, unique: 1, tagsNulos: 0, outboxSinCambios: true, franquiciaIntacta: 'Marvel', latest: 13 }, // 7.8a: vigente 13
         obtenido: { uv7, falla: { abre: abrio, ...leer(falla) }, migra: leer(migra), copia: copias, conteosIguales: !!p8 && Object.keys(p8.before).every((k) => p8.before[k] === p8.after[k]), vaciaTrasMigrar: p8 && p8.after.backlog_tags, unique, tagsNulos: nulos, outboxSinCambios: outboxN >= 0 && outboxN === (await (async () => { const d = new DatabaseSync(v7b, { readOnly: true }); try { return d.prepare('SELECT COUNT(*) n FROM outbox').get().n; } finally { d.close(); } })()), franquiciaIntacta: franq, latest: LATEST_VERSION },
     }]);
     await dev.svc.db.closeAsync();

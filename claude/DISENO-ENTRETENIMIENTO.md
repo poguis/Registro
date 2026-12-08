@@ -241,12 +241,12 @@ Origen: respuestas del usuario del 2026-11-17 y resultados de la 7.2 (commit `d5
 
 ## API de búsqueda (7.8)
 - [OK] Títulos en inglés. Anime/manga: nombre en alfabeto latino (inglés o romaji; "One Piece" tal cual).
-- [OK] Se consulta solo al crear. Guarda además si está en emisión o finalizada.
+- [OK] ~~Se consulta solo al crear.~~ Reemplazado por D6 de la 7.8: se busca al crear y también al editar un título sin `external_source`. Guarda además si está en emisión o finalizada.
 - [OK] Portadas en Pendiente y en Series/Anime: se descargan la primera vez y después se ven sin internet.
 - [OK] APIs sin clave: TVmaze (series), AniList (anime y manga), Open Library (libros; los capítulos se ponen a mano).
 - [OK] Cómics: entrada manual por ahora (Comic Vine exige una clave en la app; no se usa).
 - [OK] La búsqueda nunca es obligatoria: sin red, el formulario manual funciona igual.
-- [PROPUESTA] Guardar la fuente y el id externos.
+- [OK] Guardar la fuente y el id externos (D4 de la 7.8: `external_source`, `external_id`, `cover_url`, `release_status` en `backlog`). Ver «Decisiones de la 7.8».
 
 ## Visualización del ritmo (7.9)
 - [OK] Sección "Ritmo" en cada categoría:
@@ -644,6 +644,53 @@ Completa O14: el ritmo «N por semana» de Películas. Con ella se cierra la 7.7
 - **Desviación declarada (implementación):** el modo del formulario va en el MISMO estado de texto `frequency`, con una «S» delante de N en semanal (`MARCA_SEMANAL`, `ritmoPeliculasDeTexto` / `textoDeRitmoPeliculas`), como el «-» del modo «1 cada N» de la lectura (7.7a1), en lugar de un estado nuevo `rhythmPeriod`: así `openModal` / `handleSave` no cambian de dependencias y cambiar de modo conserva N. El campo N muestra solo dígitos.
 - Pruebas: `scripts/probar-fase7-7b2.mjs` (tablas a mano; 48 OK) y los cambios declarados de suites.
 
+## Decisiones de la 7.8 [OK] (2026-12-07; plan de la 7.8a aprobado con P1–P12 y los ajustes A1–A11; **etapa A de la 7.8a hecha (app 1.4.18 / vc 32, migración local 13 y 12 de Supabase), pendiente de aprobación; sin APK**)
+Búsqueda opcional en internet y metadatos del título (I3, primera parte). D1–D12 son las decisiones aprobadas por el usuario (★).
+- **D1.** La 7.8 se divide en tres subfases, cada una con su APK: 7.8a búsqueda y metadatos (migración Supabase 12 y local 13); 7.8b caché local de portadas y su uso en las listas (sin esquema); 7.8c I3, progreso con portada (sin esquema).
+- **D2.** Películas sin API en la 7.8: entrada manual y sin portada; «Nueva película» no cambia. Se anota para después (descartadas: una clave de TMDB en la app, porque sería pública; TMDB por una Edge Function, que queda como opción futura; iTunes Search, con términos de imágenes sin verificar).
+- **D3.** Fuentes, todas sin clave: TVmaze (series), AniList (anime y manga), Open Library (libros, por id de portada). Cómics: manuales.
+- **D4.** Los metadatos van en `backlog`: `external_source`, `external_id`, `cover_url` y `release_status`. Los años solo se proponen si están vacíos y quedan editables. Las series heredadas sin vínculo no reciben nada.
+- **D5.** La API no rellena temporadas, capítulos ni estructura.
+- **D6.** Se busca al crear y también al editar un título sin `external_source` (cambia el [OK] «se consulta solo al crear»). Los títulos que vienen de «De Pendiente» se completan editándolos en Pendiente (A9).
+- **D7.** Búsqueda con un botón «Buscar» (nunca mientras se escribe) dentro de la `HojaConTeclado` del formulario.
+- **D8 (7.8b).** Caché en `Paths.document/portadas/<backlog_id>.jpg`, tamaño mediano. Se descarga después de guardar, sin bloquear, y se reintenta si falta cuando hay red. El archivo se borra al borrar el título, más un barrido de huérfanos al abrir, solo dentro de `portadas/` y con la guarda de nombre y ruta de la 6.7. Las portadas no van en `respaldos/`; el respaldo lleva la URL.
+- **D9.** Se sincronizan solo los textos (URL e ids), sin Supabase Storage ni Edge Functions.
+- **D10.** Atribución al pie de los resultados según la fuente: «Datos de TVmaze (CC BY-SA 4.0)», «Datos de AniList», «Datos de Open Library»; al tocarla abre la página de la fuente (P8).
+- **D11 (7.8c).** I3 va en la tarjeta de la serie u obra del detalle: portada pequeña, barra de % y «T3 · C5 de 22» (en video, los capítulos de la temporada; en lectura, «Capítulo 5 de 22» sobre el total), más una miniatura en las filas de Pendiente. El Registro no cambia (O16).
+- **D12.** Portadas también en Lectura (AniList y Open Library); Películas, según D2.
+
+Reglas de la 7.8a (sin número D):
+- Títulos: TVmaze `name`; AniList `title.english` y, si no hay, `title.romaji`; Open Library `title`.
+- La búsqueda nunca es obligatoria: sin red, con error, con tiempo agotado o con 429, el formulario manual funciona igual y se guarda sin metadatos. Mensajes en español; sin reintentos automáticos.
+- Versión 1.4.18 / vc 32; migración local 13 (`migration13.ts`) y 12 de Supabase (`20261208000100_metadatos_externos.sql`), las dos aditivas; Poguis la recibe el día del APK de producción, después de la 9, la 10 y la 11.
+- Los resultados muestran título, año y una miniatura remota solo para mostrar (en la 7.8a no se descarga ni se guarda ningún archivo).
+
+Propuestas y ajustes aprobados:
+- **P1.** `release_status`: 'airing' = TVmaze «Running», AniList RELEASING y HIATUS; 'finished' = TVmaze «Ended», AniList FINISHED y CANCELLED; NULL = lo demás y siempre en Open Library. Un valor desconocido → NULL, nunca un error.
+- **P2.** Al crear, elegir un resultado llena el título (en «Nuevo título», el nombre de la serie) y los años vacíos. Al editar solo se añaden los metadatos y los años vacíos; el título no cambia. Editar el título a mano sigue con D4 de la 7.5 (nombre de la serie en la misma transacción); los metadatos no disparan D4.
+- **P3.** Al guardar con metadatos, si ya hay un título vivo del mismo `type` con la misma (`external_source`, `external_id`), hoja «Ya está en Pendiente» con «Guardar igual» / «Cancelar» (lectura `findBacklogByExternal`, no una mutación; al editar se excluye el propio id). Sin UNIQUE.
+- **P4.** «Buscar en internet» aparece en el formulario de Pendiente (series, anime, lectura con subtipo Libro o Manga) y en «Nuevo título» de Series/Anime y de Lectura (con el subtipo ya elegido). No en Películas, Cómic, lectura sin subtipo, «De Pendiente» ni al editar una serie u obra. Cambiar el tipo o el subtipo descarta un resultado que ya no vale (`externalSigueValido`).
+- **P5.** Módulo puro `src/entertainment/externalSearch.ts` y servicio `src/services/buscarEnInternet.ts` con `createFetchWithTimeout`. Sin supabase-js ni `src/sync`; cabeceras solo `Accept`, `Content-Type` (AniList) y `User-Agent: Registro/1.4 (app personal)`.
+- **P6.** Máximo 10 resultados, 10 s por petición, consulta de menos de 2 letras → no se pide nada, «Buscar» desactivado mientras busca con una guarda contra el doble toque. Sin reintentos.
+- **P7.** CHECK en el servidor (fuente, estado, id 1–64, portada https ≤ 500 y el par fuente ↔ id); sin CHECK local: valida el repositorio con `validarExterno` / `checkExterno`.
+- **P8.** La atribución abre la página de la fuente (`Linking.openURL`), para el «enlazar» de CC BY-SA.
+- **P9.** `cover_url`: TVmaze `image.medium`, AniList `coverImage.large`, Open Library `https://covers.openlibrary.org/b/id/{cover_i}-M.jpg`; no https o ausente → NULL.
+- **P10.** En manga se descartan los resultados con `format` NOVEL; anime sin filtro.
+- **P11.** `external_id`: el id numérico como texto (TVmaze, AniList); Open Library la clave de la obra sin `/works/`. Sin id válido → descartado.
+- **P12.** Años: `start_year` ← estreno / `startDate.year` / `first_publish_year`; `end_year` ← fin solo con 'finished'; `year` nunca; solo campos vacíos.
+- **A1.** Si al guardar una edición la fuente del tipo / subtipo ya no coincide con `external_source`, el repositorio pone las 4 columnas en NULL en la misma escritura; el formulario lo avisa antes con «Se quitarán los datos de internet de este título». Después D6 permite buscar de nuevo.
+- **A2.** CHECK de consistencia `backlog_external_consistency_check`: sin fuente no hay id, portada ni estado. `validarExterno` lo aplica; `verificar-fase7-8a.sql` tiene 14 filas (1–9 false sin la migración).
+- **A3.** AniList pide `isAdult` y se descartan los resultados con `isAdult = true`.
+- **A4.** Respuestas tardías ignoradas (turno de petición + invalidar al cerrar el panel o desmontar): `crearControlBusqueda`.
+- **A5.** En las suites que comparan con commits viejos se excluyen solo las 4 columnas y se comprueba aparte que valen NULL.
+- **A6.** `probar-tema`, sección 8: el `TextInput` de `BuscarEnInternet.js` (montado solo dentro de una `HojaConTeclado`) con un control negativo.
+- **A7.** Compatibilidad b con un «Nuevo título» desde Series: título bloqueado, serie esperando al padre (`PARENT_BLOCKED`); tras el SQL y «Reintentar» converge y la outbox queda en 0.
+- **A8.** P3 también en «Nuevo título» de Series/Anime y de Lectura.
+- **A9.** Manga: `start_year` ← `startDate.year`; `end_year` solo con 'finished'.
+- **A10.** Un fetch por fuente a la URL de ejemplo de su documentación al implementar (TVmaze `/search/shows?q=girls`: `[{ score, show }]`, status «Running» / «Ended», imágenes https; Open Library `search.json`: `docs[]` con `/works/OL…W`, `first_publish_year` y `cover_i` numéricos; AniList: la página de ejemplo, POST, `title.english` / `romaji`). Las suites no usan la red.
+- **A11.** Atrás cierra el panel de búsqueda antes que la hoja (el panel abierto se apila en `hojasAbiertas`).
+- Pruebas: `scripts/probar-fase7-8a.mjs` (tablas a mano, fetch inyectado; 64 OK con el alcance contra `8df6fc7` de la corrección C2: funciones de Pendiente / Series / Lectura idénticas salvo `handleAddItem`, `handleEditPress`, `handleElegirExterno` y `handleQuitarExterno` en Pendiente y `handleSave`, `clearLinkChoice`, `handleElegirExterno` y `handleNewType` en Series y Lectura; JSX solo con `<BuscarEnInternet>`, la nota A1 y los chips de P4) y los cambios declarados de suites.
+
 ## Orden de trabajo [OK]
 Cada subfase con su plan, su aprobación y su ciclo completo. Si surge algo nuevo, se agrega.
 
@@ -674,7 +721,10 @@ Cada subfase con su plan, su aprobación y su ciclo completo. Si surge algo nuev
    - 10a. 7.7b1: la categoría de Películas, Empezar / Vista / Deshacer / Desmarcar y el ritmo «N por día», con la migración local 11 y la 10 de Supabase. **Aplicada y verificada en Registro Dev (1.4.16 / vc 30)**, en dos vueltas (APK dev 1.4.15 / vc 29 y su corrección 1.4.16); producción pendiente.
    - 10b. 7.7b2: el ritmo «N por semana», el atraso por semanas cerradas y «Esta semana: X de N», con la migración local 12 y la 11 de Supabase (Decisiones de la 7.7b2). **Cerrada y verificada en Registro Dev (2026-12-07, `b40c3c9`, app 1.4.17 / vc 31); producción pendiente.** Con ella queda **cerrada la 7.7 completa**.
    - **Siguiente: la 7.8** (punto 11).
-11. 7.8 API, portadas y progreso con portada (I3).
+11. 7.8 API, portadas y progreso con portada (I3), en tres subfases (D1, Decisiones de la 7.8), cada una con su APK:
+   - 7.8a: búsqueda en internet y metadatos del título, con esquema (migración local 13 y 12 de Supabase; 1.4.18 / vc 32). **Etapa A hecha, pendiente de aprobación.**
+   - 7.8b: caché local de portadas y su uso en las listas, sin esquema.
+   - 7.8c: I3, progreso con portada, sin esquema.
 12. 7.9 Visualización del ritmo, "Hoy te toca" (I1) y fecha estimada de fin (I2).
 13. 7.10 Estadísticas de entretenimiento, rachas y mapa de calor (I4).
 14. 7.11 Recordatorio diario local (I5).

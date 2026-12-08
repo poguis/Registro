@@ -67,6 +67,7 @@ const motorInicio = await import('../src/entertainment/start.ts');
 const motorReanudar = await import('../src/entertainment/resume.ts');
 const motorCategoria = await import('../src/entertainment/category.ts');
 const motorVinculo = await import('../src/entertainment/link.ts');
+const { DEPS_BUSQUEDA } = await import('./lib/deps-busqueda.mjs'); // 7.8a: dependencias nuevas de handleSave (sin metadatos)
 const pila = await import('../src/hooks/hojasAbiertas.js');
 const almacen = await import('../src/hooks/almacenHojas.js');
 
@@ -120,7 +121,7 @@ function hojas(eleccion = []) {
 }
 const titulos = (H) => H.registro.map((r) => r.titulo);
 // 7.7a2 (ajuste de arnés declarado): readWhole / setReadWhole y la categoría de las colocaciones (null → K = 1).
-const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...motorVinculo, link: null, newType: null, newStartYear: '', readWhole: false, setReadWhole: () => {}, category: null, currentCategory: null, ...deps });
+const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...motorVinculo, link: null, newType: null, newStartYear: '', readWhole: false, setReadWhole: () => {}, category: null, currentCategory: null, ...DEPS_BUSQUEDA, ...deps });
 
 // La fachada con un registro de las llamadas (método, en orden).
 function espiar(db) {

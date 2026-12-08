@@ -10,6 +10,7 @@ import { migration9 } from '../data/db/migration9';
 import { migration10 } from '../data/db/migration10';
 import { migration11 } from '../data/db/migration11';
 import { migration12 } from '../data/db/migration12';
+import { migration13 } from '../data/db/migration13';
 
 // Migraciones de esquema versionadas con PRAGMA user_version.
 // Reglas: cada migración corre en una transacción exclusiva y sube user_version
@@ -306,6 +307,12 @@ export const MIGRATIONS = [
         description: "Fase 7.7b2: ritmo «N por semana» de Películas (entertainment_categories.rhythm_period y entertainment_quotas_history.rhythm_period, TEXT, NULL = 'day'); solo aditiva, no modifica datos",
         requiresBackup: true,
         up: migration12,
+    },
+    {
+        version: 13,
+        description: 'Fase 7.8a: metadatos externos del título de Pendiente (backlog.external_source, external_id, cover_url y release_status, TEXT, NULL); solo aditiva, no modifica datos',
+        requiresBackup: true,
+        up: migration13,
     },
 ];
 

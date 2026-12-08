@@ -577,14 +577,19 @@ seccion('5. Pantalla real de Películas con el reloj fijo (ajuste 1): lun 07, do
 
 // =============================================================================================
 seccion(`6. Migración local 12: v11 de ${REF}, fallo → v11 intacta, pre-migracion-v12, columnas, conteos, comparar-sync, validar-respaldo y fixtures`);
+// 7.8a (A5, cambio declarado): `sin` acepta una lista; la comparación v11 → vigente excluye además SOLO las 4
+// columnas de la migración 13 en backlog (y aparte se exige que valgan NULL: externasNulas).
+const EXT13 = ['external_source', 'external_id', 'cover_url', 'release_status'];
+const externasNulas = (path) => { const d = new DatabaseSync(path, { readOnly: true }); try { return d.prepare(`SELECT COUNT(*) n FROM backlog WHERE ${EXT13.map((c) => `${c} IS NOT NULL`).join(' OR ')}`).get().n === 0; } finally { d.close(); } };
 const huella = (path, { sin = null } = {}) => {
+    const lista = sin ? [].concat(sin) : [];
     const d = new DatabaseSync(path, { readOnly: true });
     try {
         const master = d.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' OR type = 'index' ORDER BY type, name").all()
-            .map((r) => ({ ...r, sql: r.sql && sin ? r.sql.replace(new RegExp(`,\\s*${sin} TEXT`, 'g'), '') : r.sql }));
+            .map((r) => ({ ...r, sql: r.sql && lista.reduce((s, c) => s.replace(new RegExp(`,\\s*${c} TEXT`, 'g'), ''), r.sql) }));
         const tablas = {};
         for (const { name } of d.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all()) {
-            const filas = d.prepare(`SELECT rowid AS __rowid, * FROM "${name}" ORDER BY rowid`).all().map((r) => { const o = { ...r }; if (sin) delete o[sin]; return o; });
+            const filas = d.prepare(`SELECT rowid AS __rowid, * FROM "${name}" ORDER BY rowid`).all().map((r) => { const o = { ...r }; for (const c of lista) delete o[c]; return o; });
             tablas[name] = createHash('sha256').update(JSON.stringify(filas)).digest('hex').slice(0, 16);
         }
         return { uv: d.prepare('PRAGMA user_version').get().user_version, integridad: d.prepare('PRAGMA integrity_check').get().integrity_check, fkCheck: d.prepare('PRAGMA foreign_key_check').all().length, master, tablas };
@@ -652,14 +657,15 @@ const columnasRp = (path) => {
     const outboxN = (await dev.svc.db.getFirstAsync('SELECT COUNT(*) n FROM outbox')).n;
     await dev.svc.db.closeAsync();
     const outbox11 = (() => { const d = new DatabaseSync(V11, { readOnly: true }); try { return d.prepare('SELECT COUNT(*) n FROM outbox').get().n; } finally { d.close(); } })();
-    const h12 = huella(pInit, { sin: 'rhythm_period' });
-    const h11n = huella(V11, { sin: 'rhythm_period' });
+    const h12 = huella(pInit, { sin: ['rhythm_period', ...EXT13] });
+    const h11n = huella(V11, { sin: ['rhythm_period', ...EXT13] });
     tabla('migración 12 con init() real', [
         { caso: 'fallo general: no abre, user_version 11 y la BD idéntica (filas con rowid, sqlite_master, integridad)', esperado: { abre: false, igual: true }, obtenido: { abre: abrio, igual: igual(hFalla, h11) } },
-        { caso: 'v11 con datos → v12', esperado: { copias: ['pre-migracion-v12'], uv: 12, integridad: 'ok', fkCheck: 0, conteosIguales: true, agregadas: ['entertainment_categories.rhythm_period', 'entertainment_quotas_history.rhythm_period'], outboxSinCambios: true, latest: 12 },
-            obtenido: { copias, uv: h12.uv, integridad: h12.integridad, fkCheck: h12.fkCheck, conteosIguales: !!p12 && Object.keys(p12.before).every((k) => p12.before[k] === p12.after[k]), agregadas: p12 && p12.added, outboxSinCambios: outboxN === outbox11, latest: LATEST_VERSION } },
+        // 7.8a (cambio declarado): init() sigue hasta la vigente (13): copia pre-migracion-v13 y las 4 columnas de backlog en NULL.
+        { caso: 'v11 con datos → v12 (y la 13)', esperado: { copias: ['pre-migracion-v12', 'pre-migracion-v13'], uv: 13, externasNulas: true, integridad: 'ok', fkCheck: 0, conteosIguales: true, agregadas: ['entertainment_categories.rhythm_period', 'entertainment_quotas_history.rhythm_period'], outboxSinCambios: true, latest: 13 },
+            obtenido: { copias, uv: h12.uv, externasNulas: externasNulas(pInit), integridad: h12.integridad, fkCheck: h12.fkCheck, conteosIguales: !!p12 && Object.keys(p12.before).every((k) => p12.before[k] === p12.after[k]), agregadas: p12 && p12.added, outboxSinCambios: outboxN === outbox11, latest: LATEST_VERSION } },
         { caso: 'las 2 columnas: TEXT, admiten NULL, sin DEFAULT, todas NULL (no rellena nada)', esperado: [{ tabla: 'entertainment_categories', tipo: 'TEXT', notnull: 0, dflt: null, noNulos: 0 }, { tabla: 'entertainment_quotas_history', tipo: 'TEXT', notnull: 0, dflt: null, noNulos: 0 }], obtenido: columnasRp(pInit) },
-        { caso: 'sin la columna nueva, cada tabla idéntica fila a fila (rowid incluido) salvo _migration_log, y sqlite_master igual salvo las 2 columnas', esperado: { tablas: true, master: true },
+        { caso: 'sin la columna nueva (ni las 4 de backlog de la 13, A5), cada tabla idéntica fila a fila (rowid incluido) salvo _migration_log, y sqlite_master igual salvo esas columnas', esperado: { tablas: true, master: true },
             obtenido: { tablas: Object.keys(h11n.tablas).every((t) => t === '_migration_log' || h11n.tablas[t] === h12.tablas[t]) && igual(Object.keys(h11n.tablas), Object.keys(h12.tablas)), master: igual(h11n.master, h12.master) } },
     ]);
     const cmp = compareSnapshots(snapshotDb(V11), snapshotDb(pInit));
@@ -671,7 +677,7 @@ const columnasRp = (path) => {
         const r = spawnSync(process.execPath, ['scripts/validar-respaldo.mjs', bk.json.path, '--db', bk.physical.path, '--out', `${WORK}/validado-${etiqueta}.sqlite`], { encoding: 'utf8' });
         return { ok: r.status === 0 && /Respaldo válido/.test(r.stdout), uv: JSON.parse(readFileSync(bk.json.path, 'utf8')).meta.userVersion };
     };
-    tabla('validar-respaldo', [{ caso: 'respaldos v11 y v12', esperado: [{ ok: true, uv: 11 }, { ok: true, uv: 12 }], obtenido: [await validar(copia(V11, 'resp-v11'), 'v11'), await validar(pInit, 'v12')] }]);
+    tabla('validar-respaldo', [{ caso: 'respaldos v11 y v12', esperado: [{ ok: true, uv: 11 }, { ok: true, uv: 13 }], obtenido: [await validar(copia(V11, 'resp-v11'), 'v11'), await validar(pInit, 'v12')] }]); // 7.8a: vigente 13
     // 3. Los 7 fixtures saneados: toda la cadena hasta la 12 con init() real.
     const filasFx = [];
     for (const nombre of NOMBRES) {
@@ -685,7 +691,7 @@ const columnasRp = (path) => {
             const h = huella(p);
             estado = { uv: h.uv, integridad: h.integridad, fkCheck: h.fkCheck, conteosIguales: !!s12 && Object.keys(s12.before).every((k) => s12.before[k] === s12.after[k]), columnas: columnasRp(p).every((c) => c.tipo === 'TEXT' && c.noNulos === 0) };
         } catch (e) { estado = { error: e.message }; }
-        filasFx.push({ caso: nombre, esperado: { uv: 12, integridad: 'ok', fkCheck: 0, conteosIguales: true, columnas: true }, obtenido: estado });
+        filasFx.push({ caso: nombre, esperado: { uv: 13, integridad: 'ok', fkCheck: 0, conteosIguales: true, columnas: true }, obtenido: estado }); // 7.8a: vigente 13
     }
     tabla('fixtures saneados (copias): migran hasta la 12 con conteos iguales, integridad, sin violaciones de FK y las columnas en NULL', filasFx);
 }
@@ -706,8 +712,10 @@ seccion('7. Supabase: migración 11, CHECK, privilegios, verificar-fase7-7b2, ve
     const todasM = readdirSync('supabase/migrations').filter((x) => x.endsWith('.sql')).sort();
     const sqlMig = readFileSync(`supabase/migrations/${MIGRACION_NUEVA}`, 'utf8').replace(/--.*$/gm, '');
     const chk = (t) => new RegExp(`alter table public\\.${t} add constraint ${t}_rhythm_period_check\\s+check \\(rhythm_period is null or rhythm_period in \\('day', 'week'\\)\\);`, 'i');
-    check('la migración nueva es la última (11.ª): begin/commit, 2 add column rhythm_period text + sus 2 CHECK y nada más (sin drop, filas ni otros objetos); revoke + grant S/I/U a authenticated en las 2 tablas',
-        todasM.at(-1) === MIGRACION_NUEVA && todasM.length === 11 && S.files.length === 10
+    // 7.8a (cambio declarado): es la 11.ª de 12 (la última es la 12.ª, de la 7.8a); el «servidor viejo» de esta
+    // suite = todas menos la 11.ª (11 archivos, con la 12.ª: combinación que no existe en la realidad).
+    check('la migración de la 7.7b2 es la 11.ª (la 12.ª, de la 7.8a, es la última): begin/commit, 2 add column rhythm_period text + sus 2 CHECK y nada más (sin drop, filas ni otros objetos); revoke + grant S/I/U a authenticated en las 2 tablas',
+        todasM[10] === MIGRACION_NUEVA && todasM.at(-1) === '20261208000100_metadatos_externos.sql' && todasM.length === 12 && S.files.length === 11
         && /\bbegin\b/i.test(sqlMig) && /\bcommit\b/i.test(sqlMig)
         && /alter table public\.entertainment_categories add column rhythm_period text;/i.test(sqlMig) && /alter table public\.entertainment_quotas_history add column rhythm_period text;/i.test(sqlMig)
         && chk('entertainment_categories').test(sqlMig) && chk('entertainment_quotas_history').test(sqlMig)
@@ -941,12 +949,16 @@ seccion('10. Estáticas con controles negativos');
     const SIN = ['src/screens/SeriesDetailScreen.js', 'src/screens/ChapterRegistryScreen.js', 'src/screens/ReadingDetailScreen.js', 'src/screens/ReadingRegistryScreen.js', 'src/screens/BacklogScreen.js',
         'src/components/PuntoInicio.js', 'src/components/HojaVolverAVer.js', 'src/components/FilaDeslizable.js', 'src/components/PendientePicker.js',
         'src/entertainment/queue.ts', 'src/entertainment/seriesDetail.ts', 'src/entertainment/resume.ts', 'src/entertainment/start.ts', 'src/entertainment/undo.ts', 'src/entertainment/structureLocks.ts', 'src/entertainment/backlogList.ts', 'src/entertainment/tags.ts', 'src/entertainment/link.ts'];
-    const sinDif = (archivos) => spawnSync('git', ['diff', '--quiet', REF, '--', ...archivos], { encoding: 'utf8' }).status === 0;
-    check(`video, lectura y Pendiente sin cambios desde ${REF}: ${SIN.length} archivos; control negativo (PeliculasScreen sí cambió) detectado`, sinDif(SIN) && !sinDif([PEL]), SIN.filter((a) => !sinDif([a])).join(', '));
-    // Alcance: lo versionado que cambió en src/data, src/sync y supabase, y lo nuevo.
-    const cambiados = spawnSync('git', ['diff', '--name-only', REF, '--', 'src/data', 'src/sync', 'supabase'], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).sort();
-    const nuevos = spawnSync('git', ['ls-files', '--others', '--exclude-standard', '--', 'src', 'supabase'], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).sort();
-    tabla(`alcance desde ${REF} en src/data, src/sync y supabase`, [
+    // 7.8a (cambio declarado): compara el par de commits de la 7.7b2 (908cecc..b40c3c9) y no el árbol de trabajo,
+    // porque la 7.8a cambia a propósito Pendiente, Series, Lectura, link.ts, src/data, el mapeo y supabase.
+    const REF_FIN = 'b40c3c9';
+    const sinDif = (archivos) => spawnSync('git', ['diff', '--quiet', REF, REF_FIN, '--', ...archivos], { encoding: 'utf8' }).status === 0;
+    check(`video, lectura y Pendiente sin cambios entre ${REF} y ${REF_FIN}: ${SIN.length} archivos; control negativo (PeliculasScreen sí cambió) detectado`, sinDif(SIN) && !sinDif([PEL]), SIN.filter((a) => !sinDif([a])).join(', '));
+    // Alcance: lo versionado que cambió en src/data, src/sync y supabase, y lo nuevo (en el par de commits).
+    const porFiltro = (f) => spawnSync('git', ['diff', '--name-only', `--diff-filter=${f}`, REF, REF_FIN, '--', 'src', 'supabase'], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).sort();
+    const cambiados = porFiltro('M').filter((p) => /^(src\/data|src\/sync|supabase)\//.test(p));
+    const nuevos = porFiltro('A');
+    tabla(`alcance entre ${REF} y ${REF_FIN} en src/data, src/sync y supabase`, [
         { caso: 'versionados cambiados / nuevos', esperado: { cambiados: ['src/data/repositories/entertainment.ts', 'src/sync/mapping.ts'], nuevos: ['src/data/db/migration12.ts', 'supabase/migrations/20261207000100_ritmo_semanal.sql', 'supabase/verificar-fase7-7b2.sql'] }, obtenido: { cambiados, nuevos } },
     ]);
     // Fachada y mapeo: getCategoryWatchedSince es una lectura (no está en QUEUED_MUTATIONS ni usa mutate);
@@ -957,14 +969,17 @@ seccion('10. Estáticas con controles negativos');
     check('fachada: getCategoryWatchedSince es una lectura (fuera de QUEUED_MUTATIONS, sin mutate); mapeo: rhythm_period «text» en las 2 tablas, 16 tablas; control negativo detectado',
         lectura(DBJS) && COLUMNS.entertainment_categories.rhythm_period === 'text' && COLUMNS.entertainment_quotas_history.rhythm_period === 'text' && TABLES.length === 16
         && !lectura(DBJS.replace("'markMovieSeen'", "'markMovieSeen', 'getCategoryWatchedSince'")));
-    check('migration12.ts existe y está registrada como la 12 (LATEST_VERSION 12)', existsSync('src/data/db/migration12.ts') && LATEST_VERSION === 12 && /\{\s*version: 12,[\s\S]{0,400}?requiresBackup: true,\s*up: migration12,/.test(leer('src/services/migrations.js')));
+    // 7.8a (cambio declarado): LATEST_VERSION «al menos 12» (la 13 es de la 7.8a).
+    check('migration12.ts existe y está registrada como la 12 (LATEST_VERSION al menos 12)', existsSync('src/data/db/migration12.ts') && LATEST_VERSION >= 12 && /\{\s*version: 12,[\s\S]{0,400}?requiresBackup: true,\s*up: migration12,/.test(leer('src/services/migrations.js')));
 }
 
 // =============================================================================================
 seccion('11. Versión');
 {
     const app = JSON.parse(leer('app.json')).expo;
-    check('versión 1.4.17 / versionCode 31 (7.7b2)', app.version === '1.4.17' && app.android.versionCode === 31, `${app.version} / ${app.android.versionCode}`);
+    // 7.8a (cambio declarado): «al menos 1.4.17 / 31» (la 1.4.18 / 32 es de la 7.8a).
+    const [ma, mi, pa] = app.version.split('.').map(Number);
+    check('versión al menos 1.4.17 / versionCode 31 (7.7b2)', (ma > 1 || (ma === 1 && (mi > 4 || (mi === 4 && pa >= 17)))) && app.android.versionCode >= 31, `${app.version} / ${app.android.versionCode}`);
 }
 
 try { rmSync(WORK, { recursive: true, force: true }); } catch { /* conexiones abiertas en Windows */ }

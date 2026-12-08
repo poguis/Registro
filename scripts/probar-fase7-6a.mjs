@@ -58,6 +58,7 @@ const motorDetalle = await import('../src/entertainment/seriesDetail.ts');
 const motorInicio = await import('../src/entertainment/start.ts');
 const motorCategoria = await import('../src/entertainment/category.ts');
 const motorVinculo = await import('../src/entertainment/link.ts');
+const { DEPS_BUSQUEDA } = await import('./lib/deps-busqueda.mjs'); // 7.8a: dependencias nuevas de handleSave (sin metadatos)
 const pila = await import('../src/hooks/hojasAbiertas.js');
 
 let fallas = 0, total = 0;
@@ -106,7 +107,7 @@ function hojas(eleccion = null) {
     };
 }
 // 7.7a2 (ajuste de arnés declarado): readWhole / setReadWhole y la categoría de las colocaciones (null → K = 1).
-const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...motorVinculo, link: null, newType: null, newStartYear: '', readWhole: false, setReadWhole: () => {}, category: null, currentCategory: null, ...deps });
+const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...motorVinculo, link: null, newType: null, newStartYear: '', readWhole: false, setReadWhole: () => {}, category: null, currentCategory: null, ...DEPS_BUSQUEDA, ...deps });
 
 // Entorno: un dispositivo con la app nueva y la cuenta vinculada a `uid`, con ayudas sobre la fachada.
 async function entorno(uid = UID) {
@@ -485,7 +486,7 @@ seccion(`8. Migración 9 sobre una BD v8 de la app 1.4.7 (${REF_VIEJA})`);
         // LATEST_VERSION 10); lo de la migración 9 no cambia. 7.7b1 (cambio declarado): también la 11
         // (copia pre-migracion-v11 y LATEST_VERSION 11). 7.7b2 (cambio declarado): también la 12
         // (copia pre-migracion-v12 y LATEST_VERSION 12).
-        esperado: { uv8: 8, falla: { abre: false, uv: 8, col: false, notnull: null, def: null }, migra: { uv: 12, col: true, notnull: 1, def: '0' }, copia: ['pre-migracion-v9', 'pre-migracion-v10', 'pre-migracion-v11', 'pre-migracion-v12'], conteosIguales: true, marcas: [0, 0], outboxSinCambios: true, latest: 12 },
+        esperado: { uv8: 8, falla: { abre: false, uv: 8, col: false, notnull: null, def: null }, migra: { uv: 13, col: true, notnull: 1, def: '0' }, copia: ['pre-migracion-v9', 'pre-migracion-v10', 'pre-migracion-v11', 'pre-migracion-v12', 'pre-migracion-v13'], conteosIguales: true, marcas: [0, 0], outboxSinCambios: true, latest: 13 }, // 7.8a: vigente 13
         obtenido: { uv8, falla: { abre: abrio, ...estado(falla) }, migra: estado(migra), copia: copias, conteosIguales: !!p9 && Object.keys(p9.before).every((k) => p9.before[k] === p9.after[k]), marcas, outboxSinCambios: outboxN === outboxV8, latest: LATEST_VERSION },
     }]);
     await dev.svc.db.closeAsync();
@@ -505,7 +506,7 @@ seccion(`8. Migración 9 sobre una BD v8 de la app 1.4.7 (${REF_VIEJA})`);
         return { ok: res.status === 0 && /Respaldo válido/.test(res.stdout), uv: meta.userVersion };
     };
     // 7.7a2 (cambio declarado): la copia migrada queda en la versión vigente (10); 7.7b1: 11; 7.7b2: 12.
-    tabla('validar-respaldo', [{ caso: 'respaldos v8 y v8 migrada a la vigente', esperado: [{ ok: true, uv: 8 }, { ok: true, uv: 12 }], obtenido: [await validar(v8b, 'v8'), await validar(migra2, 'v9')] }]);
+    tabla('validar-respaldo', [{ caso: 'respaldos v8 y v8 migrada a la vigente', esperado: [{ ok: true, uv: 8 }, { ok: true, uv: 13 }], obtenido: [await validar(v8b, 'v8'), await validar(migra2, 'v9')] }]);
 }
 
 // =============================================================================================

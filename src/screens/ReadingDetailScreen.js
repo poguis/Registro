@@ -35,6 +35,9 @@ import HojaVolverAVer from '../components/HojaVolverAVer';
 import { validateNewTitle, SUBTYPE_LABELS, linkedKinds, compatibleBacklogTypes } from '../entertainment/link';
 import PendientePicker from '../components/PendientePicker';
 import HojaConTeclado, { ScrollDeHoja } from '../components/HojaConTeclado';
+// Fase 7.8a: «Buscar en internet» en «Nuevo título» (P2, P4, A8).
+import BuscarEnInternet from '../components/BuscarEnInternet';
+import { fuenteDe, tipoAniListDe, aplicarResultado, externoDeResultado, externalSigueValido, TEXTOS_BUSQUEDA } from '../entertainment/externalSearch';
 
 export default function ReadingDetailScreen({ user, category, onBack, onNavigateRegistry }) {
     const { theme } = useTheme();
@@ -88,6 +91,9 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
     const [link, setLink] = useState(null);
     const [newType, setNewType] = useState(null);
     const [newStartYear, setNewStartYear] = useState('');
+    // Fase 7.8a: resultado de «Buscar en internet» en «Nuevo título» (sus metadatos y su título).
+    const [newExterno, setNewExterno] = useState(null);
+    const [newExternoTitulo, setNewExternoTitulo] = useState('');
     const [pickerVisible, setPickerVisible] = useState(false);
     const [candidates, setCandidates] = useState([]);
     const [pickerCtx, setPickerCtx] = useState(null); // 7.5b2b: { kinds, catalog } del selector
@@ -303,8 +309,24 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
                 subtipo: 'Elige el subtipo: libro, cómic o manga.',
                 anio: 'El año de inicio debe tener 4 cifras.',
             };
-            const nt = validateNewTitle({ categoryType: category.type, title: name, type: newType, subtype: newType, startYear: newStartYear });
+            const nt = validateNewTitle({ categoryType: category.type, title: name, type: newType, subtype: newType, startYear: newStartYear, externo: newExterno });
             if (nt.error) { informar('Error', linkErrors[nt.error]); return; }
+            // 7.8a (A8): ya hay un título vivo del mismo tipo con la misma fuente e id → «Ya está en Pendiente».
+            if (nt.newTitle.externo) {
+                const e = nt.newTitle.externo;
+                const dup = await db.findBacklogByExternal(user.id, nt.newTitle.type, e.external_source, e.external_id, null);
+                if (dup.success && dup.data.length > 0) {
+                    const clave = await confirm({
+                        titulo: TEXTOS_BUSQUEDA.duplicadoTitulo,
+                        mensaje: TEXTOS_BUSQUEDA.duplicadoMensaje(dup.data[0].title),
+                        acciones: [
+                            { clave: 'guardar', texto: TEXTOS_BUSQUEDA.guardarIgual, variante: 'primaria' },
+                            { clave: 'cancelar', texto: TEXTOS_BUSQUEDA.cancelar, variante: 'cancelar' },
+                        ],
+                    });
+                    if (clave !== 'guardar') return;
+                }
+            }
             linkArg = { newTitle: nt.newTitle };
         }
 
@@ -353,6 +375,27 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
         setLink(null);
         setNewType(null);
         setNewStartYear('');
+        setNewExterno(null);
+        setNewExternoTitulo('');
+    };
+
+    // 7.8a (P2, P12): elegir un resultado en «Nuevo título» llena el nombre (= el título) y el año de
+    // inicio si está vacío.
+    const handleElegirExterno = (resultado) => {
+        const propuesta = aplicarResultado({ titulo: name, inicio: newStartYear, fin: null }, resultado, 'crear');
+        setName(propuesta.titulo);
+        setNewStartYear(propuesta.inicio);
+        setNewExterno(externoDeResultado(resultado));
+        setNewExternoTitulo(resultado.titulo);
+    };
+
+    // P4: cambiar el subtipo a uno de otra fuente (o a cómic) descarta el resultado elegido.
+    const handleNewType = (clave) => {
+        setNewType(clave);
+        if (!externalSigueValido('reading', clave, newExterno)) {
+            setNewExterno(null);
+            setNewExternoTitulo('');
+        }
     };
     const closeForm = () => {
         setModalVisible(false);
@@ -846,7 +889,7 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
                                                 <TouchableOpacity
                                                     key={clave}
                                                     accessibilityRole="button"
-                                                    onPress={() => setNewType(clave)}
+                                                    onPress={() => handleNewType(clave)}
                                                     style={[styles.typeChip, { backgroundColor: activo ? theme.accent : theme.raised, borderColor: activo ? theme.accent : theme.lineStrong }]}
                                                 >
                                                     <Text style={[styles.typeChipText, { color: activo ? theme.onAccent : theme.ink }]} numberOfLines={1}>{texto}</Text>
@@ -854,6 +897,15 @@ export default function ReadingDetailScreen({ user, category, onBack, onNavigate
                                             );
                                         })}
                                     </View>
+                                    {/* Fase 7.8a: «Buscar en internet» con el subtipo ya elegido (libro o manga; P4) */}
+                                    <BuscarEnInternet
+                                        fuente={fuenteDe('reading', newType)}
+                                        tipoAniList={tipoAniListDe('reading', newType)}
+                                        consultaInicial={name}
+                                        elegido={externalSigueValido('reading', newType, newExterno) ? { fuente: newExterno.external_source, titulo: newExternoTitulo } : null}
+                                        onElegir={handleElegirExterno}
+                                        onQuitar={() => { setNewExterno(null); setNewExternoTitulo(''); }}
+                                    />
                                     <TextInput placeholder="Año de inicio (opcional)" keyboardType="numeric" maxLength={4} style={[styles.input, { color: theme.ink, backgroundColor: theme.raised, borderColor: theme.lineStrong }]} placeholderTextColor={theme.muted} value={newStartYear} onChangeText={setNewStartYear} />
                                 </View>
                             ) : null}

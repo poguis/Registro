@@ -35,6 +35,7 @@ process.env.TZ = 'America/Guayaquil';
 const { createDevices, quiet } = await import('./lib/sync-devices.mjs');
 const L = await import('../src/entertainment/backlogList.ts');
 const link = await import('../src/entertainment/link.ts');
+const { DEPS_BUSQUEDA } = await import('./lib/deps-busqueda.mjs'); // 7.8a: dependencias nuevas de handleAddItem (sin metadatos)
 // 7.7b1 (cambio declarado): handleUpdateStatus usa además isMovieStatusLocked y TEXTOS_PELICULAS (D8).
 const { TEXTOS_PELICULAS } = await import('../src/entertainment/peliculas.ts');
 const DEPS_D8 = { isMovieStatusLocked: link.isMovieStatusLocked, TEXTOS_PELICULAS };
@@ -134,7 +135,7 @@ async function entorno() {
 }
 
 // Funciones reales de la pantalla (actual) y de la referencia (b743e8f).
-const actual = (nombre, deps) => instanciarPantalla(extraer(PANT, nombre), deps);
+const actual = (nombre, deps) => instanciarPantalla(extraer(PANT, nombre), { ...DEPS_BUSQUEDA, ...deps });
 const deRef = (nombre, deps) => instanciarPantalla(extraer(PANT, nombre, { commit: REF }), deps);
 
 // loadItems de b743e8f: SQL con estado/subtipo/orden + filterByTags; contadores de getBacklogCounts.
@@ -546,7 +547,8 @@ seccion('4. D6 sin cambios y formulario (P7)');
         return r;
     };
     const SRC = leer(PANT);
-    const sinTags = SRC.replace('type: t, subtype: null, tags: [] }', 'type: t, subtype: null }');
+    // 7.8a: el onChange también descarta el resultado de la búsqueda (externo); el control negativo quita solo tags.
+    const sinTags = SRC.replace('type: t, subtype: null, tags: [], externo: null', 'type: t, subtype: null, externo: null');
     const sinDisabled = SRC.replace('disabled={!!editingItem}', '');
     check('P7: cambiar el tipo en el formulario limpia subtipo y etiquetas; al editar es de solo lectura (controles negativos: sin limpiar etiquetas / sin disabled)',
         revisarForm(SRC) && sinTags !== SRC && !revisarForm(sinTags) && sinDisabled !== SRC && !revisarForm(sinDisabled));

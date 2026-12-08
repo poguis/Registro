@@ -60,6 +60,7 @@ const motorCola = await import('../src/entertainment/queue.ts');
 const motorDetalle = await import('../src/entertainment/seriesDetail.ts');
 const motorCategoria = await import('../src/entertainment/category.ts');
 const motorVinculo = await import('../src/entertainment/link.ts');
+const { DEPS_BUSQUEDA } = await import('./lib/deps-busqueda.mjs'); // 7.8a: dependencias nuevas de handleSave (sin metadatos)
 
 let fallas = 0, total = 0;
 const check = (nombre, ok, detalle = '') => {
@@ -94,7 +95,7 @@ const dia = (n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.g
 const lbl = (s) => `T${s.current_season}C${s.current_episode}`;
 // 7.7a2 (ajuste de arnés declarado): el estado nuevo de los formularios (blockSize, readWhole) y la
 // categoría de las colocaciones (null → K = 1, lo de antes).
-const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...motorVinculo, link: null, newType: null, newStartYear: '', blockSize: '1', setBlockSize: () => {}, readWhole: false, setReadWhole: () => {}, category: null, currentCategory: null, ...deps });
+const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...motorVinculo, link: null, newType: null, newStartYear: '', blockSize: '1', setBlockSize: () => {}, readWhole: false, setReadWhole: () => {}, category: null, currentCategory: null, ...DEPS_BUSQUEDA, ...deps });
 
 // Hojas (useSheet) que registran; confirm elige la primera acción cuyo texto está en la lista.
 function hojas(eleccion = []) {
@@ -734,10 +735,14 @@ seccion('10. Estáticas con controles negativos');
         return nombres.filter((n) => !(n === 'updateToChapter' && a[n] ? a[n].includes(D5) && a[n].replace(` ${D5}`, '') === b[n] : a[n] === b[n]));
     };
     const igualesSalvoD5 = (code, ref, minimo = 20) => distintasSalvoD5(code, ref, minimo).length === 0;
-    const regV = leer(REG.video), regVRef = leerFuente(REG.video, REF);
-    check(`video: todas las funciones de SeriesDetailScreen y ChapterRegistryScreen idénticas a ${REF}, salvo la rama D5 de updateToChapter; control negativo detectado`,
-        igualesSalvoD5(vid, vidRef) && igualesSalvoD5(regV, regVRef, 7) && !igualesSalvoD5(vid.replace("informar('Antes del inicio'", "avisar('Antes del inicio'"), vidRef),
-        `distintas: ${[...distintasSalvoD5(vid, vidRef, 20), ...distintasSalvoD5(regV, regVRef, 7)].join(', ') || 'ninguna'}`);
+    // 7.8a (cambio declarado): compara las pantallas de video del commit de la 7.7a1 (a3cc3bb) y no las del
+    // árbol de trabajo, porque la 7.8a cambia a propósito handleSave / clearLinkChoice y agrega
+    // handleElegirExterno / handleNewType en SeriesDetailScreen («Buscar en internet»).
+    const vidA1 = leerFuente(PANT.video, 'a3cc3bb');
+    const regV = leerFuente(REG.video, 'a3cc3bb'), regVRef = leerFuente(REG.video, REF);
+    check(`video: todas las funciones de SeriesDetailScreen y ChapterRegistryScreen de a3cc3bb idénticas a ${REF}, salvo la rama D5 de updateToChapter; control negativo detectado`,
+        igualesSalvoD5(vidA1, vidRef) && igualesSalvoD5(regV, regVRef, 7) && !igualesSalvoD5(vidA1.replace("informar('Antes del inicio'", "avisar('Antes del inicio'"), vidRef),
+        `distintas: ${[...distintasSalvoD5(vidA1, vidRef, 20), ...distintasSalvoD5(regV, regVRef, 7)].join(', ') || 'ninguna'}`);
 
     // 5. Nada fuera de alcance; sin esquema.
     // 7.7a2 (cambio declarado): la 7.7a2 cambia el esquema y la cola, así que la comprobación pasa a ser

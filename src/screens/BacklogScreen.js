@@ -25,8 +25,16 @@ import PaginadorEstados from '../components/PaginadorEstados';
 import BuscarPendiente from '../components/BuscarPendiente';
 import Icono from '../components/Icono';
 import HojaConTeclado, { ScrollDeHoja } from '../components/HojaConTeclado';
+// Fase 7.8a: «Buscar en internet» (metadatos del título; D6, P2–P4, P12, A1, A8, A9).
+import BuscarEnInternet from '../components/BuscarEnInternet';
+import {
+    fuenteDe, tipoAniListDe, aplicarResultado, externoDeResultado, externalSigueValido,
+    seQuitanDatosExternos, puedeBuscarAlEditar, TEXTOS_BUSQUEDA,
+} from '../entertainment/externalSearch';
 
-const FORM_VACIO = { title: '', year: '', format: '24 min', start_year: '', end_year: '', subtype: null, tags: [] };
+// externo / externoTitulo (7.8a): resultado elegido en «Buscar en internet» (no se guarda en el
+// formulario más que eso; el repositorio valida y escribe las 4 columnas).
+const FORM_VACIO = { title: '', year: '', format: '24 min', start_year: '', end_year: '', subtype: null, tags: [], externo: null, externoTitulo: '' };
 const FILTRO_VACIO = { keys: [], none: false };
 
 const STATUS_TONES = {
@@ -171,15 +179,36 @@ export default function BacklogScreen({ user, onBack }) {
         const validation = validateBacklogForm({ type: tipo, title: formData.title, subtype: formData.subtype });
         if (validation.error) { informar('Error', formErrors[validation.error]); return; }
 
-        const { type: _tipoForm, ...campos } = formData;
+        const { type: _tipoForm, externo: _externoForm, externoTitulo: _externoTitulo, ...campos } = formData;
+        const subtipo = tipo === 'reading' ? formData.subtype : null;
+        // 7.8a: el resultado elegido solo vale si su fuente sigue siendo la del tipo / subtipo (P4).
+        const externo = externalSigueValido(tipo, subtipo, formData.externo) ? formData.externo : null;
         const data = {
             ...campos,
             type: tipo,
-            subtype: tipo === 'reading' ? formData.subtype : null,
+            subtype: subtipo,
             year: formData.year ? parseInt(formData.year) : null,
             start_year: formData.start_year ? parseInt(formData.start_year) : null,
             end_year: formData.end_year ? parseInt(formData.end_year) : null,
+            // Al editar sin elegir nada: undefined = las 4 columnas no se tocan (salvo A1, en el repositorio).
+            externo: externo || undefined,
         };
+
+        // P3: ya hay un título vivo del mismo tipo con la misma fuente e id → «Ya está en Pendiente».
+        if (externo) {
+            const dup = await db.findBacklogByExternal(user.id, tipo, externo.external_source, externo.external_id, editingItem ? editingItem.id : null);
+            if (dup.success && dup.data.length > 0) {
+                const clave = await confirm({
+                    titulo: TEXTOS_BUSQUEDA.duplicadoTitulo,
+                    mensaje: TEXTOS_BUSQUEDA.duplicadoMensaje(dup.data[0].title),
+                    acciones: [
+                        { clave: 'guardar', texto: TEXTOS_BUSQUEDA.guardarIgual, variante: 'primaria' },
+                        { clave: 'cancelar', texto: TEXTOS_BUSQUEDA.cancelar, variante: 'cancelar' },
+                    ],
+                });
+                if (clave !== 'guardar') return;
+            }
+        }
 
         if (editingItem) {
             const res = await db.updateBacklogItem(editingItem.id, data);
@@ -218,9 +247,31 @@ export default function BacklogScreen({ user, onBack }) {
             subtype: item.subtype || null,
             tags: parseTags(item.tags),
             type: item.type,
+            externo: null,
+            externoTitulo: '',
         });
         setModalVisible(true);
     };
+
+    // 7.8a (P2, P12, A9): elegir un resultado. Al crear llena el título; al editar lo conserva. Los
+    // años solo si están vacíos; el fin solo si está 'finished'. `year` (películas) no se toca.
+    const handleElegirExterno = (resultado) => {
+        const propuesta = aplicarResultado(
+            { titulo: formData.title, inicio: formData.start_year, fin: formData.end_year },
+            resultado,
+            editingItem ? 'editar' : 'crear'
+        );
+        setFormData({
+            ...formData,
+            title: propuesta.titulo,
+            start_year: propuesta.inicio,
+            end_year: propuesta.fin,
+            externo: externoDeResultado(resultado),
+            externoTitulo: resultado.titulo,
+        });
+    };
+
+    const handleQuitarExterno = () => setFormData({ ...formData, externo: null, externoTitulo: '' });
 
     // Fase 7.5 (D6): película, rota como siempre; serie/anime/lectura sin vínculo, Pendiente ↔
     // Terminado; vinculado, el estado lo mueve la serie (se avisa).
@@ -369,6 +420,14 @@ export default function BacklogScreen({ user, onBack }) {
     const currentCat = TIPOS.find(c => c.id === activeTab);
     const formType = editingItem ? editingItem.type : (formData.type || activeTab);
     const formCat = TIPOS.find(c => c.id === formType);
+    // 7.8a: fuente de la búsqueda (null en películas, cómics y lectura sin subtipo: P4); al editar,
+    // solo si el título no tiene external_source (D6). A1: nota si el guardado quitará los metadatos.
+    const formSubtipo = formType === 'reading' ? formData.subtype : null;
+    const fuenteBusqueda = (!editingItem || puedeBuscarAlEditar(editingItem)) ? fuenteDe(formType, formSubtipo) : null;
+    const elegidoBusqueda = externalSigueValido(formType, formSubtipo, formData.externo)
+        ? { fuente: formData.externo.external_source, titulo: formData.externoTitulo }
+        : null;
+    const seQuitanExternos = !!editingItem && seQuitanDatosExternos(editingItem, formType, formSubtipo);
     const hayBusqueda = normalizeSearch(busqueda) !== '';
 
     return (
@@ -491,7 +550,7 @@ export default function BacklogScreen({ user, onBack }) {
                                 value={formType}
                                 disabled={!!editingItem}
                                 compacta
-                                onChange={(t) => { if (t !== formType) setFormData({ ...formData, type: t, subtype: null, tags: [] }); }}
+                                onChange={(t) => { if (t !== formType) setFormData({ ...formData, type: t, subtype: null, tags: [], externo: null, externoTitulo: '' }); }}
                             />
 
                             <Text style={[styles.inputLabel, { color: theme.accent }]}>Título</Text>
@@ -506,6 +565,16 @@ export default function BacklogScreen({ user, onBack }) {
                                 multiline
                                 submitBehavior="blurAndSubmit"
                                 returnKeyType="done"
+                            />
+
+                            {/* Fase 7.8a: «Buscar en internet» (series, anime, libro y manga; al editar, solo sin datos de internet) */}
+                            <BuscarEnInternet
+                                fuente={fuenteBusqueda}
+                                tipoAniList={tipoAniListDe(formType, formSubtipo)}
+                                consultaInicial={formData.title}
+                                elegido={elegidoBusqueda}
+                                onElegir={handleElegirExterno}
+                                onQuitar={handleQuitarExterno}
                             />
 
                             {/* Fase 7.5b1 (E7): etiquetas de la sección, nuevas y de otras secciones */}
@@ -617,12 +686,20 @@ export default function BacklogScreen({ user, onBack }) {
                                                         borderColor: formData.subtype === clave ? theme.accent : theme.lineStrong
                                                     }
                                                 ]}
-                                                onPress={() => setFormData({ ...formData, subtype: clave })}
+                                                onPress={() => setFormData({
+                                                    ...formData,
+                                                    subtype: clave,
+                                                    // 7.8a (P4): con otra fuente, el resultado elegido se descarta.
+                                                    ...(externalSigueValido('reading', clave, formData.externo) ? {} : { externo: null, externoTitulo: '' }),
+                                                })}
                                             >
                                                 <Text style={[styles.formatText, { color: formData.subtype === clave ? theme.onAccent : theme.ink }]}>{texto}</Text>
                                             </TouchableOpacity>
                                         ))}
                                     </View>
+                                    {seQuitanExternos ? (
+                                        <Text style={[styles.notaExternos, { color: theme.muted }]}>{TEXTOS_BUSQUEDA.seQuitan}</Text>
+                                    ) : null}
                                     <Text style={[styles.inputLabel, { color: theme.accent }]}>Año Inicio</Text>
                                     <TextInput
                                         style={[styles.input, { backgroundColor: theme.raised, color: theme.ink, borderColor: theme.lineStrong }]}
@@ -798,6 +875,7 @@ const makeStyles = (t) => StyleSheet.create({
     modalTitle: { fontSize: 24, fontFamily: FONT.bold, marginBottom: 20 },
     inputLabel: { fontSize: 14, fontFamily: FONT.bold, marginBottom: 8, marginTop: 15 },
     inputLabelPrimero: { marginTop: 0 },
+    notaExternos: { marginTop: 8, fontFamily: FONT.regular, fontSize: 13 },
     input: { borderRadius: RADIUS.sm, padding: 15, borderWidth: 1, fontSize: 16 },
     // C1 (1.4.3): título multilínea, hasta 5 líneas visibles (5 × 22 + el relleno de 15 arriba y abajo).
     titleInput: { lineHeight: 22, maxHeight: 5 * 22 + 30, textAlignVertical: 'top' },

@@ -4,6 +4,7 @@ import { deleteTitleCascade, setLinkedSeriesName } from './series';
 import { allowedManualStatuses, checkSubtype, compatibleBacklogTypes, isMovieStatusLocked, selectorCandidates } from '../../entertainment/link';
 import { filterByTags, type TagFilter } from '../../entertainment/tags';
 import { ensureTagsForTitle } from './tags';
+import { checkExterno, columnasExternas, seQuitanDatosExternos, type Externo } from '../../entertainment/externalSearch';
 
 // Pendientes (películas, series, anime, lectura).
 // Enumerados canónicos (DECISIONES.md): se validan aquí; en Postgres son CHECK (Fase 2; el
@@ -49,14 +50,18 @@ const checkStatus = (status: string) => {
 };
 
 // `tags`: nombres elegidos en el formulario (undefined = no se tocan al editar).
+// `externo` (Fase 7.8a): metadatos del resultado elegido en «Buscar en internet» (null/undefined =
+// ninguno; al editar, undefined = no se tocan).
 type BacklogInput = {
     type?: string; title: string; year?: number | null; format?: string | null;
     start_year?: number | null; end_year?: number | null; subtype?: string | null; tags?: string[] | null;
+    externo?: Externo | null;
 };
 
 export async function addBacklogItem(userId: string, data: BacklogInput): Promise<string> {
     checkType(data.type as string);
     checkSubtypeOf(data.type as string, data.subtype);
+    const externo = checkExterno(data.type as string, data.subtype, data.externo);
     const tags = await ensureTagsForTitle(userId, data.type as string, data.tags || []);
     return insertRow('backlog', userId, {
         type: data.type,
@@ -68,7 +73,21 @@ export async function addBacklogItem(userId: string, data: BacklogInput): Promis
         end_year: data.end_year ?? null,
         subtype: data.subtype ?? null,
         tags,
+        ...columnasExternas(externo),
     });
+}
+
+// Fase 7.8a (P3 / A8): títulos vivos del mismo tipo con la misma fuente e id externos ("Ya está en
+// Pendiente"), sin el propio título al editar. Solo lectura; sin UNIQUE en ningún lado.
+export async function findBacklogByExternal(
+    userId: string, type: string, source: string, externalId: string, excludeId: string | null = null
+): Promise<Row[]> {
+    return db().getAllAsync<Row>(
+        `SELECT id, title FROM backlog
+         WHERE user_id = ? AND type = ? AND external_source = ? AND external_id = ? AND deleted_at IS NULL AND id IS NOT ?
+         ORDER BY created_at, id`,
+        [userId, type, source, externalId, excludeId]
+    );
 }
 
 const asTagFilter = (f: unknown): TagFilter => (f && typeof f === 'object' ? f as TagFilter : null);
@@ -166,10 +185,20 @@ export async function updateBacklogStatus(id: string, status: string): Promise<v
 // Edición del título. D4: si está vinculado y cambió el título, el nombre de la serie se actualiza
 // en la misma transacción. El tipo no se edita; el subtipo sí (solo lectura). Fase 7.5b1: las
 // etiquetas (si vienen) pasan por el catálogo en la misma transacción; franchise no se toca.
+// Fase 7.8a: con `externo`, solo si el título todavía no tiene external_source (D6; si lo tiene, lanza
+// sin escribir). Sin `externo`, las 4 columnas se conservan, salvo A1: si la fuente del nuevo subtipo
+// ya no es la guardada (libro → manga o → cómic), se ponen en NULL en la misma escritura.
 export async function updateBacklogItem(id: string, data: BacklogInput): Promise<void> {
     const item = await getItemWithLink(id);
     if (!item) return;
     checkSubtypeOf(item.type, data.subtype);
+    let externas: Row = {};
+    if (data.externo !== undefined && data.externo !== null) {
+        if (item.external_source) throw new Error('El título ya tiene datos de internet');
+        externas = columnasExternas(checkExterno(item.type, data.subtype, data.externo));
+    } else if (seQuitanDatosExternos(item, item.type, data.subtype)) {
+        externas = columnasExternas(null);
+    }
     // Sin `tags` en los datos (otra pantalla), se conservan las que tenía.
     const tags = data.tags !== undefined ? await ensureTagsForTitle(item.user_id, item.type, data.tags || []) : (item.tags ?? null);
     await updateRow('backlog', id, {
@@ -180,6 +209,7 @@ export async function updateBacklogItem(id: string, data: BacklogInput): Promise
         end_year: data.end_year ?? null,
         subtype: data.subtype ?? null,
         tags,
+        ...externas,
     });
     if (item.linked_series_id && data.title !== item.title) await setLinkedSeriesName(id, data.title);
 }

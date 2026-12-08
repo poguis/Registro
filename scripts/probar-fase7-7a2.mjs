@@ -65,6 +65,7 @@ const motorCola = await import('../src/entertainment/queue.ts');
 const motorDetalle = await import('../src/entertainment/seriesDetail.ts');
 const motorCategoria = await import('../src/entertainment/category.ts');
 const motorVinculo = await import('../src/entertainment/link.ts');
+const { DEPS_BUSQUEDA } = await import('./lib/deps-busqueda.mjs'); // 7.8a: dependencias nuevas de handleSave (sin metadatos)
 const ritmo = await import('../src/entertainment/rhythm.ts');
 
 let fallas = 0, total = 0;
@@ -104,7 +105,7 @@ const fechaDe = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDat
 const noop = () => {};
 const instanciar = (ext, deps) => instanciarPantalla(ext, {
     ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...motorVinculo, link: null, newType: null, newStartYear: '',
-    blockSize: '1', setBlockSize: noop, readWhole: false, setReadWhole: noop, category: null, currentCategory: null, ...deps,
+    blockSize: '1', setBlockSize: noop, readWhole: false, setReadWhole: noop, category: null, currentCategory: null, ...DEPS_BUSQUEDA, ...deps,
 });
 const B3 = { k: 3, lectura: true };
 
@@ -744,7 +745,7 @@ seccion(`6. Migración local 10 sobre una BD v9 de la app 1.4.13 (${REF})`);
         // 7.7b1 (cambio declarado): al abrir también corre la migración 11 (copia pre-migracion-v11 y
         // LATEST_VERSION 11); lo de la migración 10 no cambia. 7.7b2 (cambio declarado): también la 12
         // (copia pre-migracion-v12 y LATEST_VERSION 12).
-        esperado: { uv9: 9, falla: { abre: false, uv: 9, cat: null, per: null, serie: null }, migra: { uv: 12, cat: ['INTEGER', 0, null], per: ['INTEGER', 0, null], serie: ['INTEGER', 1, '0'] }, copia: ['pre-migracion-v10', 'pre-migracion-v11', 'pre-migracion-v12'], conteosIguales: true, valores: { cat: [null], per: [null], serie: [0] }, outboxSinCambios: true, latest: 12 },
+        esperado: { uv9: 9, falla: { abre: false, uv: 9, cat: null, per: null, serie: null }, migra: { uv: 13, cat: ['INTEGER', 0, null], per: ['INTEGER', 0, null], serie: ['INTEGER', 1, '0'] }, copia: ['pre-migracion-v10', 'pre-migracion-v11', 'pre-migracion-v12', 'pre-migracion-v13'], conteosIguales: true, valores: { cat: [null], per: [null], serie: [0] }, outboxSinCambios: true, latest: 13 }, // 7.8a: vigente 13
         obtenido: { uv9, falla: { abre: abrio, ...estado(falla) }, migra: estado(migra), copia: copias, conteosIguales: !!p10 && Object.keys(p10.before).every((k) => p10.before[k] === p10.after[k]), valores, outboxSinCambios: outboxN === outboxV9, latest: LATEST_VERSION },
     }]);
     await dev.svc.db.closeAsync();
@@ -764,7 +765,7 @@ seccion(`6. Migración local 10 sobre una BD v9 de la app 1.4.13 (${REF})`);
         return { ok: res.status === 0 && /Respaldo válido/.test(res.stdout), uv: meta.userVersion };
     };
     // 7.7b1 (cambio declarado): la copia migrada queda en la versión vigente (11); 7.7b2: 12.
-    tabla('validar-respaldo', [{ caso: 'respaldos v9 y v9 migrada a la vigente', esperado: [{ ok: true, uv: 9 }, { ok: true, uv: 12 }], obtenido: [await validar(v9b, 'v9'), await validar(migra2, 'v10')] }]);
+    tabla('validar-respaldo', [{ caso: 'respaldos v9 y v9 migrada a la vigente', esperado: [{ ok: true, uv: 9 }, { ok: true, uv: 13 }], obtenido: [await validar(v9b, 'v9'), await validar(migra2, 'v10')] }]);
 }
 
 // =============================================================================================
@@ -1014,8 +1015,10 @@ seccion('10. Estáticas con controles negativos');
         fuera(leer(PANT.reading)) === 0 && fuera(leer(CATEGORIAS)) === 0 && fuera(`${leer(CATEGORIAS)}\n<TextInput />`) === 1);
     // Video idéntico a 351e6ed (las pantallas y componentes de video no cambian; el motor, ver sección 2).
     const VIDEO = [PANT.video, REG.video, 'src/components/PuntoInicio.js', 'src/components/HojaVolverAVer.js', 'src/components/FilaDeslizable.js'];
-    const sinDif = (archivos) => spawnSync('git', ['diff', '--quiet', REF_VIDEO, '--', ...archivos], { encoding: 'utf8' }).status === 0;
-    check(`video idéntico a ${REF_VIDEO}: ${VIDEO.map((a) => a.split('/').pop()).join(', ')} sin cambios; control negativo (ReadingDetailScreen sí cambió) detectado`,
+    // 7.8a (cambio declarado): compara el par de commits de la 7.7a2 (351e6ed..76fbe97) y no el árbol de
+    // trabajo, porque la 7.8a cambia a propósito SeriesDetailScreen («Buscar en internet»).
+    const sinDif = (archivos) => spawnSync('git', ['diff', '--quiet', REF_VIDEO, '76fbe97', '--', ...archivos], { encoding: 'utf8' }).status === 0;
+    check(`video idéntico entre ${REF_VIDEO} y 76fbe97: ${VIDEO.map((a) => a.split('/').pop()).join(', ')} sin cambios; control negativo (ReadingDetailScreen sí cambió) detectado`,
         sinDif(VIDEO) && !sinDif([PANT.reading]));
 }
 

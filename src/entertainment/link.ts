@@ -9,6 +9,8 @@
 //   - backlog.status de un título vinculado se guarda y lo mueve la serie (punto único en
 //     src/data/repositories/series.ts); la etiqueta detallada se lee de la serie.
 
+import { externalSigueValido, type Externo } from './externalSearch';
+
 type Row = Record<string, any>;
 
 export const BACKLOG_STATUSES = ['Pendiente', 'Mirando', 'Terminado'] as const;
@@ -182,8 +184,11 @@ export function validateBacklogForm(form: { type: string; title: string; subtype
 // Validación del "Nuevo título" que se crea desde Series/Lectura (D8): título (el nombre de la
 // serie), tipo serie/anime en video o subtipo en lectura, y año de inicio opcional (entero de 4 cifras).
 export type NewTitleError = 'titulo' | 'tipo' | 'subtipo' | 'anio';
-export type NewTitle = { type: string; subtype: ReadingSubtype | null; start_year: number | null };
-export function validateNewTitle(args: { categoryType: string; title: string; type?: string | null; subtype?: string | null; startYear?: any }):
+// Fase 7.8a: `externo` (opcional) = metadatos del resultado elegido en «Buscar en internet». Solo pasa
+// a newTitle si sigue valiendo para el tipo / subtipo elegido (externalSigueValido); si no, se
+// descarta. Sin externo, newTitle tiene la misma forma que antes (sin la clave).
+export type NewTitle = { type: string; subtype: ReadingSubtype | null; start_year: number | null; externo?: Externo };
+export function validateNewTitle(args: { categoryType: string; title: string; type?: string | null; subtype?: string | null; startYear?: any; externo?: Externo | null }):
     { error: NewTitleError } | { newTitle: NewTitle } {
     if (!String(args.title ?? '').trim()) return { error: 'titulo' };
     let type: string;
@@ -201,6 +206,9 @@ export function validateNewTitle(args: { categoryType: string; title: string; ty
     if (text) {
         if (!/^\d{4}$/.test(text)) return { error: 'anio' };
         start_year = parseInt(text, 10);
+    }
+    if (args.externo && externalSigueValido(type, subtype, args.externo)) {
+        return { newTitle: { type, subtype, start_year, externo: args.externo } };
     }
     return { newTitle: { type, subtype, start_year } };
 }

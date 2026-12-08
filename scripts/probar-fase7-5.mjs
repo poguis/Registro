@@ -64,6 +64,7 @@ const motorCola = await import('../src/entertainment/queue.ts');
 const motorDetalle = await import('../src/entertainment/seriesDetail.ts');
 const motorCategoria = await import('../src/entertainment/category.ts');
 const link = await import('../src/entertainment/link.ts');
+const { DEPS_BUSQUEDA } = await import('./lib/deps-busqueda.mjs'); // 7.8a: dependencias nuevas de handleSave / handleAddItem (sin metadatos)
 // 7.5b2b: el orden del selector pasó de link.sortCandidates (retirado) a backlogList.sortItems (F13).
 // Equivalencias: 'year' → Año ascendente; 'created' → Registro descendente; 'title' → Título
 // ascendente. Con estos datos el resultado es el mismo (cambios declarados en probar-fase7-5b2b).
@@ -85,14 +86,14 @@ const tabla = (titulo, filas) => {
 };
 const seccion = (t) => console.log(`\n== ${t} ==`);
 // 7.7a2 (ajuste de arnés declarado): readWhole / setReadWhole y la categoría de las colocaciones (null → K = 1).
-const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...link, link: null, newType: null, newStartYear: '', readWhole: false, setReadWhole: () => {}, category: null, currentCategory: null, ...deps });
+const instanciar = (ext, deps) => instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...link, link: null, newType: null, newStartYear: '', readWhole: false, setReadWhole: () => {}, category: null, currentCategory: null, ...DEPS_BUSQUEDA, ...deps });
 // Construye una función de la pantalla con sus dependencias; las que son otras funciones de la
 // MISMA pantalla (p. ej. resetForm → clearLinkChoice) se extraen y construyen igual.
 const construir = (archivo, nombre, deps, pila = []) => {
     const ext = extraer(archivo, nombre);
     const d = { ...deps };
     // 7.7a2: el estado nuevo (readWhole / setReadWhole) lo pone instanciar; no se busca en la pantalla.
-    const base = { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...link, readWhole: false, setReadWhole: () => {} };
+    const base = { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...link, readWhole: false, setReadWhole: () => {}, ...DEPS_BUSQUEDA };
     for (const l of ext.libres) {
         if (Object.hasOwn(d, l) || Object.hasOwn(base, l) || pila.includes(l)) continue;
         d[l] = construir(archivo, l, deps, [...pila, nombre]);
@@ -642,6 +643,8 @@ seccion('6b. Formulario: la elección de "Agregar" no se arrastra al editar, al 
             setIsEditing: (v) => { S.isEditing = v; }, setEditingSeriesId: (v) => { S.editingSeriesId = v; }, setModalVisible: (v) => { S.modalVisible = v; },
             setPickerVisible: (v) => { S.pickerVisible = v; }, setCandidates: (v) => { S.candidates = v; },
             setName: () => {}, setDescription: () => {}, setStatus: () => {}, setSeasons: () => {}, setCurrentSeason: () => {}, setCurrentEpisode: () => {},
+            // 7.8a: clearLinkChoice también descarta el resultado de la búsqueda (sin efecto aquí: nunca se elige uno).
+            setNewExterno: () => {}, setNewExternoTitulo: () => {},
         };
         const fn = async (nombre, eleccion = null) => {
             const A = crearAlert(eleccion);

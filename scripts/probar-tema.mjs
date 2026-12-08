@@ -213,10 +213,10 @@ check('SheetContext: cola de hojas (de a una) y confirm como promesa', /cola/i.t
 console.log('\n== 7. Sin cambios de esquema ==');
 const MIG = leer('src/services/migrations.js');
 const versiones = [...MIG.matchAll(/^\s*version:\s*(\d+),/gm)].map((m) => Number(m[1]));
-check('migraciones locales 1–12 (LATEST_VERSION = 12, Fase 7.7b2)', JSON.stringify(versiones) === JSON.stringify([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]), versiones.join(', '));
+check('migraciones locales 1–13 (LATEST_VERSION = 13, Fase 7.8a)', JSON.stringify(versiones) === JSON.stringify([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]), versiones.join(', '));
 const SUPA = readdirSync(join(RAIZ, 'supabase/migrations')).sort();
-const ESPERADAS = ['20261026000100_server_updated_at.sql', '20261026000200_tablas.sql', '20261026000300_indices_triggers.sql', '20261026000400_rls_grants.sql', '20261121000100_frecuencia_cuotas.sql', '20261122000100_vinculo_pendiente.sql', '20261124000100_etiquetas.sql', '20261128000100_capitulo_cero.sql', '20261201000100_bloque_k.sql', '20261203000100_tipo_peliculas.sql', '20261207000100_ritmo_semanal.sql'];
-check('supabase/migrations: los 11 archivos esperados (11.º de la Fase 7.7b2)', JSON.stringify(SUPA) === JSON.stringify(ESPERADAS), SUPA.join(', '));
+const ESPERADAS = ['20261026000100_server_updated_at.sql', '20261026000200_tablas.sql', '20261026000300_indices_triggers.sql', '20261026000400_rls_grants.sql', '20261121000100_frecuencia_cuotas.sql', '20261122000100_vinculo_pendiente.sql', '20261124000100_etiquetas.sql', '20261128000100_capitulo_cero.sql', '20261201000100_bloque_k.sql', '20261203000100_tipo_peliculas.sql', '20261207000100_ritmo_semanal.sql', '20261208000100_metadatos_externos.sql'];
+check('supabase/migrations: los 12 archivos esperados (12.º de la Fase 7.8a)', JSON.stringify(SUPA) === JSON.stringify(ESPERADAS), SUPA.join(', '));
 
 console.log('\n== 8. Teclado: el campo con el foco nunca queda tapado (correcciones 1.4.3 y 1.4.4) ==');
 const HCT = sinComentarios(leer('src/components/HojaConTeclado.js'));
@@ -244,8 +244,10 @@ const ARCHIVOS_TECLADO = ['src/screens/BacklogScreen.js', 'src/components/Etique
     'src/screens/SeriesAnimeScreen.js', 'src/screens/SeriesDetailScreen.js', 'src/screens/ReadingDetailScreen.js',
     'src/components/FiltrosPendienteHoja.js', 'src/components/EtiquetasFiltro.js', 'src/components/BuscarPendiente.js',
     'src/components/PendientePicker.js', // 7.5b2b: el selector pasó a HojaConTeclado (tiene búsqueda)
-    'src/screens/PeliculasScreen.js']; // 7.7b1: «Nueva película» en HojaConTeclado
-const CAMPOS = new Set(['TextInput', 'EtiquetasCampo']);
+    'src/screens/PeliculasScreen.js', // 7.7b1: «Nueva película» en HojaConTeclado
+    'src/components/BuscarEnInternet.js']; // 7.8a (A6): su TextInput se revisa donde se monta, como EtiquetasCampo
+// 7.8a (A6): <BuscarEnInternet> cuenta como un campo: cada uso debe estar dentro de una HojaConTeclado.
+const CAMPOS = new Set(['TextInput', 'EtiquetasCampo', 'BuscarEnInternet']);
 // 7.5b2a: la ÚNICA excepción a "todo TextInput dentro de una HojaConTeclado". La app es solo
 // vertical y este campo queda en la franja de arriba de la pantalla (insets.top + ~56 dp); el
 // teclado sale desde abajo y no pasa del 50–55 % de la ventana, así que no lo puede tapar.
@@ -263,7 +265,7 @@ const nombreJsx = (n) => (n && n.openingElement && n.openingElement.name && n.op
 function revisarTeclado(codigo, archivo) {
     const malas = [];
     const ast = parse(codigo, { sourceType: 'module', plugins: ['jsx'] });
-    const componenteDeCampo = archivo.endsWith('EtiquetasCampo.js'); // sus TextInput se revisan donde se usa
+    const componenteDeCampo = archivo.endsWith('EtiquetasCampo.js') || archivo.endsWith('BuscarEnInternet.js'); // sus TextInput se revisan donde se usa (7.8a: A6)
     // Funciones que una ListaDeHoja (dentro de una HojaConTeclado) usa como renderItem: sus campos
     // están dentro de la hoja aunque el JSX esté en otra función (p. ej. renderFila).
     const renderDeHoja = new Set();
@@ -311,6 +313,18 @@ const sembrado = `function P() { return (
     </SafeAreaView>); }`;
 const negativasTeclado = revisarTeclado(sembrado, 'control');
 check('control negativo: el revisor encuentra las 4 violaciones sembradas (campo fuera, campo y hoja dentro de un Modal, EtiquetasCampo fuera; una hoja dentro de otra View ya no es violación)', negativasTeclado.length === 4, negativasTeclado.join(' | '));
+// 7.8a (A6): el TextInput de BuscarEnInternet.js solo se monta dentro de una HojaConTeclado: hoy los 3 usos
+// (Pendiente, Series, Lectura) lo están; el componente mismo tiene un solo TextInput y ningún Modal.
+// Control negativo: un <BuscarEnInternet> fuera de la hoja en BacklogScreen (y otro dentro de un Modal) se detectan.
+const BEI = leer('src/components/BuscarEnInternet.js');
+const usosBEI = ['src/screens/BacklogScreen.js', 'src/screens/SeriesDetailScreen.js', 'src/screens/ReadingDetailScreen.js'].map((f) => (leer(f).match(/<BuscarEnInternet\b/g) || []).length);
+const BACK_BEI = leer('src/screens/BacklogScreen.js');
+const fueraBEI = revisarTeclado(BACK_BEI.replace(/(<SafeAreaView[^>]*>)/, '$1\n<BuscarEnInternet fuente="tvmaze" />'), 'control-bei');
+const modalBEI = revisarTeclado('function P() { return (<Modal visible><HojaConTeclado visible><BuscarEnInternet fuente="tvmaze" /></HojaConTeclado></Modal>); }', 'control-bei-modal');
+check('A6: <BuscarEnInternet> montado solo dentro de una HojaConTeclado (1 uso en Pendiente, Series y Lectura), con un solo TextInput y sin Modal; control negativo (un uso fuera de la hoja y otro dentro de un Modal) detectado',
+    usosBEI.join(',') === '1,1,1' && (BEI.match(/<TextInput\b/g) || []).length === 1 && !/<Modal\b/.test(BEI)
+    && fueraBEI.length === 1 && /BuscarEnInternet fuera de HojaConTeclado/.test(fueraBEI[0]) && modalBEI.some((m) => /BuscarEnInternet dentro de un Modal/.test(m)),
+    `usos ${usosBEI.join('/')} · fuera ${fueraBEI.length} · modal ${modalBEI.length}`);
 // 7.5b2a: la excepción, acotada. (a) en BuscarPendiente.js hay UN solo TextInput, con el nativeID y
 // sin multiline; (b) ese nativeID aparece en un solo TextInput de todo src/; (c) BacklogScreen dibuja
 // <BuscarPendiente> exactamente una vez, fuera de HojaConTeclado, Modal, listas y del paginador, y

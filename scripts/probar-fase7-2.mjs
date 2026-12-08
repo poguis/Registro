@@ -42,6 +42,7 @@ const motorDetalle = await import('../src/entertainment/seriesDetail.ts');
 // Fase 7.5: el motor del vínculo con Pendiente se inyecta igual que los demás; el formulario de serie
 // arranca sin vínculo (link null), como una serie de la 1.3.9 (mecanismo: CASOS no cambia por esto).
 const motorVinculo = await import('../src/entertainment/link.ts');
+const { DEPS_BUSQUEDA } = await import('./lib/deps-busqueda.mjs'); // 7.8a: dependencias nuevas de handleSave (sin metadatos)
 // 7.7a2 (ajuste de arnés declarado): el estado nuevo de los formularios (blockSize de la categoría,
 // readWhole de la obra) y la categoría que leen las colocaciones de lectura (null → K = 1, lo de antes).
 const FORM_SIN_VINCULO = { link: null, newType: null, newStartYear: '', blockSize: '1', setBlockSize: () => {}, readWhole: false, setReadWhole: () => {}, category: null, currentCategory: null };
@@ -227,7 +228,7 @@ const extraer = (archivo, nombre) => extraerPantalla(archivo, nombre);
 // que use la pantalla se inyectan siempre con la versión REAL: backlogUtils y, desde la 7.3, el
 // motor puro (src/entertainment/queue.ts y seriesDetail.ts).
 function instanciar(ext, depsDelCaso) {
-    return instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...motorVinculo, ...FORM_SIN_VINCULO, ...depsDelCaso });
+    return instanciarPantalla(ext, { ...utils, ...motorCola, ...motorDetalle, ...motorCategoria, ...motorVinculo, ...FORM_SIN_VINCULO, ...DEPS_BUSQUEDA, ...depsDelCaso });
 }
 
 const PANTALLA = {

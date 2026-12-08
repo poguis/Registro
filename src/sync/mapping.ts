@@ -36,7 +36,12 @@ export const COLUMNS: Record<string, Record<string, Kind>> = {
     // 20261122000100): subtipo de lectura 'book' | 'comic' | 'manga'; NULL fuera de lectura.
     // tags (Fase 7.5b1, migración local 8 / Supabase 20261124000100): nombres de las etiquetas.
     // franchise queda como columna heredada: la pantalla ya no la muestra ni la escribe.
-    backlog: { type: 'text', title: 'text', status: 'text', year: 'int', format: 'text', start_year: 'int', end_year: 'int', franchise: 'text', subtype: 'text', tags: 'tags' },
+    // external_source / external_id / cover_url / release_status (Fase 7.8a, migración local 13 /
+    // Supabase 20261208000100): metadatos de «Buscar en internet»; NULL = sin búsqueda.
+    backlog: {
+        type: 'text', title: 'text', status: 'text', year: 'int', format: 'text', start_year: 'int', end_year: 'int', franchise: 'text', subtype: 'text', tags: 'tags',
+        external_source: 'text', external_id: 'text', cover_url: 'text', release_status: 'text',
+    },
     // backlog_id (Fase 7.5): título de Pendiente vinculado; NULL = serie sin vínculo.
     // read_whole (Fase 7.7a2): obra «completa» (1 = se lee seguida, sin alternar); 0 en video.
     series: {

@@ -548,12 +548,22 @@ const COL12 = /,\s*rhythm_period TEXT(?=\s*\)\s*$)/;
 const huellaSin12 = (path) => {
     const d = new DatabaseSync(path, { readOnly: true });
     try {
-        const master = d.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' OR type = 'index' ORDER BY type, name").all().map((r) => ({ ...r, sql: r.sql && r.sql.replace(COL12, '') }));
+        // 7.8a (A5, cambio declarado): se excluyen además SOLO las 4 columnas de la migración 13 en backlog,
+        // y se exige aparte que valgan NULL (nulos12 incluye esa comprobación).
+        const EXT13 = ['external_source', 'external_id', 'cover_url', 'release_status'];
+        const sinExt13 = (sql) => EXT13.reduce((s, c) => s.replace(new RegExp(`,\\s*${c} TEXT`, 'g'), ''), sql);
+        const master = d.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' OR type = 'index' ORDER BY type, name").all().map((r) => ({ ...r, sql: r.sql && sinExt13(r.sql.replace(COL12, '')) }));
         const tablas = {};
         let nulos12 = true;
         let con12 = 0;
         for (const { name } of d.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all()) {
-            const filas = d.prepare(`SELECT rowid AS __rowid, * FROM "${name}" ORDER BY rowid`).all().map((f) => {
+            const filas = d.prepare(`SELECT rowid AS __rowid, * FROM "${name}" ORDER BY rowid`).all().map((f0) => {
+                let f = f0;
+                if (name === 'backlog' && EXT13.some((c) => c in f)) {
+                    if (EXT13.some((c) => f[c] !== null)) nulos12 = false;
+                    f = { ...f };
+                    for (const c of EXT13) delete f[c];
+                }
                 if (!('rhythm_period' in f)) return f;
                 con12++;
                 if (f.rhythm_period !== null) nulos12 = false;
@@ -640,8 +650,10 @@ let V10 = null;
     tabla('migración 11 con el runner real (ajuste 6)', [
         { caso: 'eventos en orden (foreign_key_check: antes, en f y en la verificación; y otra vez tras el COMMIT con las FK encendidas)', esperado: ['copia pre-migracion-v11', 'PRAGMA foreign_keys = OFF', 'lee foreign_keys = 0', 'BEGIN EXCLUSIVE', 'lee foreign_keys = 0', 'foreign_key_check', 'foreign_key_check', 'foreign_key_check', 'PRAGMA user_version = 11', 'COMMIT', 'PRAGMA foreign_keys = ON', 'lee foreign_keys = 1', 'foreign_key_check',
             // 7.7b2 (cambio declarado): después corre la 12 por el camino normal (copia + withExclusiveTransactionAsync).
-            'copia pre-migracion-v12', 'withExclusiveTransactionAsync'], obtenido: rOk.ev },
-        { caso: 'resultado', esperado: { error: null, fk: 1, uv: 12, integridad: 'ok', fkCheck: 0, conMovie: true, sinViejo: true, filasIguales: true, masterIgualSalvoCheck: true },
+            'copia pre-migracion-v12', 'withExclusiveTransactionAsync',
+            // 7.8a (cambio declarado): y la 13, igual.
+            'copia pre-migracion-v13', 'withExclusiveTransactionAsync'], obtenido: rOk.ev },
+        { caso: 'resultado', esperado: { error: null, fk: 1, uv: 13, integridad: 'ok', fkCheck: 0, conMovie: true, sinViejo: true, filasIguales: true, masterIgualSalvoCheck: true },
             obtenido: { error: rOk.error, fk: rOk.fk, uv: h11.uv, integridad: h11.integridad, fkCheck: h11.fkCheck, conMovie: sqlCat(h11).includes(NEW_CHECK), sinViejo: !sqlCat(h11).includes(OLD_CHECK), filasIguales: tablasIgual, masterIgualSalvoCheck: masterIgual } },
     ]);
 
@@ -668,8 +680,9 @@ let V10 = null;
     // 7.7b2 (cambio declarado): la cadena sigue hasta la 12, también por withExclusiveTransactionAsync
     // (9 exclusivas: 3–10 y 12); «al final de la 11» = los 2 eventos antes de la copia pre-migracion-v12.
     const fin11 = rFx.ev.slice(0, pos('copia pre-migracion-v12') >= 0 ? pos('copia pre-migracion-v12') : rFx.ev.length).slice(-2);
-    tabla('runner: las migraciones 3–10 y 12 por withExclusiveTransactionAsync, solo la 11 con FK apagadas', [
-        { caso: `fixture v${uvFx} → 12`, esperado: { uv: 2, error: null, exclusivas: 9, beginExclusive: 1, fkOff: 1, copia11AntesDeFkOff: true, fkOnAlFinalDe11: ['lee foreign_keys = 1', 'foreign_key_check'], cola: ['copia pre-migracion-v12', 'withExclusiveTransactionAsync'] },
+    // 7.8a (cambio declarado): y la 13 (10 exclusivas: 3–10, 12 y 13); la cola termina con la copia pre-migracion-v13.
+    tabla('runner: las migraciones 3–10, 12 y 13 por withExclusiveTransactionAsync, solo la 11 con FK apagadas', [
+        { caso: `fixture v${uvFx} → 13`, esperado: { uv: 2, error: null, exclusivas: 10, beginExclusive: 1, fkOff: 1, copia11AntesDeFkOff: true, fkOnAlFinalDe11: ['lee foreign_keys = 1', 'foreign_key_check'], cola: ['copia pre-migracion-v13', 'withExclusiveTransactionAsync'] },
             obtenido: { uv: uvFx, error: rFx.error, exclusivas: rFx.ev.filter((e) => e === 'withExclusiveTransactionAsync').length, beginExclusive: rFx.ev.filter((e) => e === 'BEGIN EXCLUSIVE').length, fkOff: rFx.ev.filter((e) => e === 'PRAGMA foreign_keys = OFF').length, copia11AntesDeFkOff: pos('copia pre-migracion-v11') >= 0 && pos('copia pre-migracion-v11') < pos('PRAGMA foreign_keys = OFF'), fkOnAlFinalDe11: fin11, cola: rFx.ev.slice(-2) } },
         { caso: 'solo la migración 11 declara foreignKeysOff', esperado: [11], obtenido: MIGRATIONS.filter((x) => x.foreignKeysOff).map((x) => x.version) },
     ]);
@@ -715,7 +728,7 @@ let V10 = null;
     tabla('migración 11 con init() real', [{
         caso: 'v10 con datos → v11',
         // 7.7b2 (cambio declarado): init() sigue hasta la 12 (copia pre-migracion-v12, uv y LATEST_VERSION 12).
-        esperado: { falla: { abre: false, uv: 10 }, copias: ['pre-migracion-v11', 'pre-migracion-v12'], uv: 12, conteosIguales: true, filas: true, outboxSinCambios: true, latest: 12 },
+        esperado: { falla: { abre: false, uv: 10 }, copias: ['pre-migracion-v11', 'pre-migracion-v12', 'pre-migracion-v13'], uv: 13, conteosIguales: true, filas: true, outboxSinCambios: true, latest: 13 }, // 7.8a: vigente 13
         obtenido: { falla: { abre: abrio, uv: huella(pFalla).uv }, copias, uv: huella(pInit).uv, conteosIguales: !!p11 && Object.keys(p11.before).every((k) => p11.before[k] === p11.after[k]), filas: !!p11 && typeof p11.rowsHash === 'string' && p11.rows === 3, outboxSinCambios: outboxN === outbox10, latest: LATEST_VERSION },
     }]);
     const cmp = compareSnapshots(snapshotDb(V10), snapshotDb(pInit));
@@ -728,7 +741,7 @@ let V10 = null;
         return { ok: r.status === 0 && /Respaldo válido/.test(r.stdout), uv: JSON.parse(readFileSync(bk.json.path, 'utf8')).meta.userVersion };
     };
     // 7.7b2 (cambio declarado): la copia migrada queda en la vigente (12).
-    tabla('validar-respaldo', [{ caso: 'respaldos v10 y v10 migrada a la vigente', esperado: [{ ok: true, uv: 10 }, { ok: true, uv: 12 }], obtenido: [await validar(copia(V10, 'resp-v10'), 'v10'), await validar(pInit, 'v11')] }]);
+    tabla('validar-respaldo', [{ caso: 'respaldos v10 y v10 migrada a la vigente', esperado: [{ ok: true, uv: 10 }, { ok: true, uv: 13 }], obtenido: [await validar(copia(V10, 'resp-v10'), 'v10'), await validar(pInit, 'v11')] }]);
 
     // 7. Los 7 fixtures saneados: toda la cadena hasta la 11 con init() real.
     const filasFx = [];
@@ -744,7 +757,7 @@ let V10 = null;
             estado = { uv: h.uv, integridad: h.integridad, fkCheck: h.fkCheck, conteosIguales: !!s11 && Object.keys(s11.before).every((k) => s11.before[k] === s11.after[k]), conMovie: sqlCat(h).includes(NEW_CHECK) };
         } catch (e) { estado = { error: e.message }; }
         // 7.7b2 (cambio declarado): la cadena sigue hasta la 12.
-        filasFx.push({ caso: nombre, esperado: { uv: 12, integridad: 'ok', fkCheck: 0, conteosIguales: true, conMovie: true }, obtenido: estado });
+        filasFx.push({ caso: nombre, esperado: { uv: 13, integridad: 'ok', fkCheck: 0, conteosIguales: true, conMovie: true }, obtenido: estado }); // 7.8a: vigente 13
     }
     tabla('fixtures saneados (copias): migran hasta la vigente (12) pasando por la 11 con conteos iguales, integridad y sin violaciones de FK', filasFx);
 }
@@ -766,8 +779,10 @@ seccion('7. Supabase: migración 10, CHECK, privilegios, verificar-fase7-7b1, ve
     const sqlMig = readFileSync(`supabase/migrations/${MIGRACION_NUEVA}`, 'utf8').replace(/--.*$/gm, '');
     // 7.7b2 (cambio declarado): la migración de la 7.7b1 pasa a ser la 10.ª de 11 (la última es la 11.ª,
     // 20261207000100_ritmo_semanal.sql); el «servidor viejo» de esta suite = todas menos la 10.ª.
-    check('la migración de la 7.7b1 es la 10.ª (la 11.ª, de la 7.7b2, es la última): begin/commit, drop + add del CHECK de type y nada más (sin filas, columnas ni objetos nuevos); revoke + grant S/I/U a authenticated',
-        todasM[9] === MIGRACION_NUEVA && todasM.at(-1) === '20261207000100_ritmo_semanal.sql' && todasM.length === 11 && S.files.length === 10 && !S.files.includes(MIGRACION_NUEVA)
+    // 7.8a (cambio declarado): es la 10.ª de 12 (la última es la 12.ª, 20261208000100_metadatos_externos.sql);
+    // el «servidor viejo» sigue siendo todas menos la 10.ª (11 archivos).
+    check('la migración de la 7.7b1 es la 10.ª (la 12.ª, de la 7.8a, es la última): begin/commit, drop + add del CHECK de type y nada más (sin filas, columnas ni objetos nuevos); revoke + grant S/I/U a authenticated',
+        todasM[9] === MIGRACION_NUEVA && todasM.at(-1) === '20261208000100_metadatos_externos.sql' && todasM.length === 12 && S.files.length === 11 && !S.files.includes(MIGRACION_NUEVA)
         && /\bbegin\b/i.test(sqlMig) && /\bcommit\b/i.test(sqlMig)
         && /drop constraint entertainment_categories_type_check/i.test(sqlMig) && /add constraint entertainment_categories_type_check\s+check \(type in \('video', 'reading', 'movie'\)\)/i.test(sqlMig)
         && (sqlMig.match(/\bdrop\b/gi) || []).length === 1 && !/\b(delete|truncate|rename|insert\s+into|create|add\s+column)\b/i.test(sqlMig) && !/\bupdate\s+public\./i.test(sqlMig)
@@ -935,7 +950,7 @@ seccion(`9. Compatibilidad a (la 1.4.14, ${REF}, contra el servidor CON la migra
     tabla('compatibilidad a', [{
         caso: 'sin movie: ok; con una movie en el servidor: la 1.4.14 deja de sincronizar sin perder nada; actualizada a la 1.4.15: converge',
         // 7.7b2 (cambio declarado): al actualizar corre también la migración 12 (uv 12).
-        esperado: { antes: 'ok', nueva: 'ok', vieja: { ok: false, movie: 0, video: 1 }, actualizada: { uv: 12, sync: 'ok', movie: 1 } },
+        esperado: { antes: 'ok', nueva: 'ok', vieja: { ok: false, movie: 0, video: 1 }, actualizada: { uv: 13, sync: 'ok', movie: 1 } }, // 7.8a: vigente 13
         obtenido: { antes: o1.status, nueva: n2.status, vieja: { ok: o2.status === 'ok', movie: movieEnO, video: videoEnO }, actualizada: { uv: uvTras, sync: o3.status, movie: movieTras } },
     }]);
 
@@ -1030,8 +1045,11 @@ seccion('10. Estáticas con controles negativos');
     const SIN = ['src/screens/SeriesDetailScreen.js', 'src/screens/ChapterRegistryScreen.js', 'src/screens/ReadingDetailScreen.js', 'src/screens/ReadingRegistryScreen.js',
         'src/components/PuntoInicio.js', 'src/components/HojaVolverAVer.js', 'src/components/FilaDeslizable.js', 'src/components/PendientePicker.js',
         'src/entertainment/queue.ts', 'src/entertainment/seriesDetail.ts', 'src/entertainment/resume.ts', 'src/entertainment/start.ts', 'src/entertainment/undo.ts', 'src/entertainment/structureLocks.ts', 'src/entertainment/backlogList.ts', 'src/entertainment/tags.ts'];
-    const sinDif = (archivos) => spawnSync('git', ['diff', '--quiet', REF, '--', ...archivos], { encoding: 'utf8' }).status === 0;
-    check(`video y lectura sin cambios desde ${REF}: ${SIN.length} archivos (pantallas, componentes y motor); control negativo (SeriesAnimeScreen sí cambió) detectado`, sinDif(SIN) && !sinDif([CATEGORIAS]), SIN.filter((a) => !sinDif([a])).join(', '));
+    // 7.8a (cambio declarado): compara el par de commits de la 7.7b1 (ca99b1c..908cecc, su cierre) y no el
+    // árbol de trabajo, porque la 7.8a cambia a propósito SeriesDetailScreen y ReadingDetailScreen («Buscar en internet»).
+    const REF_FIN_7B1 = '908cecc';
+    const sinDif = (archivos) => spawnSync('git', ['diff', '--quiet', REF, REF_FIN_7B1, '--', ...archivos], { encoding: 'utf8' }).status === 0;
+    check(`video y lectura sin cambios entre ${REF} y ${REF_FIN_7B1}: ${SIN.length} archivos (pantallas, componentes y motor); control negativo (SeriesAnimeScreen sí cambió) detectado`, sinDif(SIN) && !sinDif([CATEGORIAS]), SIN.filter((a) => !sinDif([a])).join(', '));
     // La fachada: las 4 mutaciones nuevas en QUEUED_MUTATIONS.
     const DBJS = leer('src/services/db.js');
     check('fachada: startMovie, markMovieSeen, undoMovieSeen y unmarkMovie en QUEUED_MUTATIONS (cada una en UNA mutate)',
